@@ -375,13 +375,15 @@
       const oldTestIds = new Set(['sch-1794935293091-fofp', 'sch-1794936258057-8omf', 'sch-1794936329941-1kds', 'sch-1794936470842-h0ut', 'sch-1794936518075-etag']);
       state.store.scheduledExpenses = state.store.scheduledExpenses.filter(s => !oldTestIds.has(s.id));
 
-      for (const item of USER_SCHEDULED_EXPENSES) {
-        const idx = state.store.scheduledExpenses.findIndex(s => s.id === item.id);
-        if (idx >= 0) {
-          state.store.scheduledExpenses[idx] = { ...state.store.scheduledExpenses[idx], ...item };
-        } else {
-          state.store.scheduledExpenses.push(item);
+      // Seed the 5 user scheduled expenses ONCE so later user edits/deletes are never overwritten
+      if (!state.store.userSeededV1) {
+        for (const item of USER_SCHEDULED_EXPENSES) {
+          const exists = state.store.scheduledExpenses.some(s => s.id === item.id);
+          if (!exists) {
+            state.store.scheduledExpenses.push(item);
+          }
         }
+        state.store.userSeededV1 = true;
       }
 
       // One-time clear of old transactions per user request ("ลบรายรับรายจ่ายให้หน่อย จะอัพใหม่เอง") while keeping scheduledExpenses
@@ -1676,6 +1678,7 @@
                    <button type="button" class="btn-pay-now" data-pay-scheduled="${item.id}" style="background:#4F46E5;" title="ติ๊กว่าจ่ายแล้วพร้อมเพิ่มรายการรายจ่ายใหม่เข้าไปด้วย">✓ จ่ายแล้ว (+หักยอดใหม่)</button>`
                 : ''
             }
+            <button type="button" class="btn-action-sm" data-edit-scheduled="${item.id}" title="แก้ไขจำนวนเงิน/รายละเอียด">✏️ แก้ไข</button>
             <button type="button" class="btn-delete-icon" data-del-scheduled="${item.id}">🗑️</button>
           </div>
         </div>
@@ -2063,6 +2066,7 @@
     if (ctx === 'target') return (state.store.settings && state.store.settings.targetDate) || getTodayStr(15);
     if (ctx === 'scheduled') return document.getElementById('schDueDateInput').value || getTodayStr(7);
     if (ctx === 'editTx') return document.getElementById('editTxDateInput').value || state.selectedDate;
+    if (ctx === 'editSch') return document.getElementById('editSchDueDateInput').value || getTodayStr(7);
     if (ctx === 'lineStart') return document.getElementById('lineFilterStartInput').value || getTodayStr(-7);
     if (ctx === 'lineEnd') return document.getElementById('lineFilterEndInput').value || getTodayStr(0);
     return state.selectedDate;
@@ -2134,6 +2138,10 @@
       document.getElementById('editTxDateInput').value = dateStr;
       const editDateBtn = document.getElementById('btnOpenEditTxCalendar');
       if (editDateBtn) editDateBtn.textContent = '📅 ' + formatThaiDate(dateStr, true);
+    } else if (ctx === 'editSch') {
+      document.getElementById('editSchDueDateInput').value = dateStr;
+      const editSchBtn = document.getElementById('btnOpenEditSchCalendar');
+      if (editSchBtn) editSchBtn.textContent = '📅 ' + formatThaiDate(dateStr, true);
     } else if (ctx === 'lineStart') {
       document.getElementById('lineFilterStartInput').value = dateStr;
       const el = document.getElementById('lineFilterStartText');
@@ -2242,6 +2250,59 @@
 
     const btnOpenEditTxCal = document.getElementById('btnOpenEditTxCalendar');
     if (btnOpenEditTxCal) btnOpenEditTxCal.addEventListener('click', () => openCustomCalendarModal('editTx'));
+
+    const btnOpenEditSchCal = document.getElementById('btnOpenEditSchCalendar');
+    if (btnOpenEditSchCal) btnOpenEditSchCal.addEventListener('click', () => openCustomCalendarModal('editSch'));
+
+    const btnCloseEditSch = document.getElementById('btnCloseEditSchModal');
+    if (btnCloseEditSch) {
+      btnCloseEditSch.addEventListener('click', () => {
+        document.getElementById('editSchModalBackdrop').classList.remove('open');
+      });
+    }
+
+    const editSchRecurSel = document.getElementById('editSchRecurrenceSelect');
+    if (editSchRecurSel) {
+      editSchRecurSel.addEventListener('change', e => {
+        document.getElementById('editSchInstallmentFields').style.display =
+          e.target.value === 'installment' ? 'grid' : 'none';
+      });
+    }
+
+    const editSchForm = document.getElementById('editSchForm');
+    if (editSchForm) {
+      editSchForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const id = document.getElementById('editSchIdInput').value;
+        const item = state.store.scheduledExpenses.find(s => s.id === id);
+        if (item) {
+          const newAmt = parseFloat(String(document.getElementById('editSchAmountInput').value || '').replace(/,/g, ''));
+          if (!newAmt || newAmt <= 0) {
+            showToast('กรุณาระบุจำนวนเงินให้ถูกต้องครับ', '⚠️');
+            return;
+          }
+          item.amount = newAmt;
+          item.title = document.getElementById('editSchTitleInput').value.trim() || item.title;
+          item.dueDate = document.getElementById('editSchDueDateInput').value || item.dueDate;
+          item.category = document.getElementById('editSchCategorySelect').value || item.category;
+          item.recurrence = document.getElementById('editSchRecurrenceSelect').value || 'none';
+          item.installmentCurrent = item.recurrence === 'installment'
+            ? Number(document.getElementById('editSchInstCurInput').value || 1)
+            : 0;
+          item.installmentTotal = item.recurrence === 'installment'
+            ? Number(document.getElementById('editSchInstTotalInput').value || 10)
+            : 0;
+          item.note = document.getElementById('editSchNoteInput').value.trim();
+          item.updatedAt = Date.now();
+
+          document.getElementById('editSchModalBackdrop').classList.remove('open');
+          saveLocalStore();
+          syncWithWifiServer(true);
+          renderAll();
+          showToast(`แก้ไข "${item.title}" (${formatCurrency(item.amount)}) เรียบร้อยแล้ว!`, '✏️');
+        }
+      });
+    }
 
     const btnCloseCustomCal = document.getElementById('btnCloseCustomCalendar');
     if (btnCloseCustomCal) {
@@ -2834,6 +2895,35 @@
           syncWithWifiServer(false);
           renderAll();
           showToast(`บันทึกจ่ายจริง "${item.title}"${autoNextMsg}`, '✅');
+        }
+        return;
+      }
+
+      const editBtn = e.target.closest('[data-edit-scheduled]');
+      if (editBtn) {
+        const item = state.store.scheduledExpenses.find(s => s.id === editBtn.dataset.editScheduled);
+        if (item) {
+          document.getElementById('editSchIdInput').value = item.id;
+          document.getElementById('editSchAmountInput').value = item.amount;
+          document.getElementById('editSchTitleInput').value = item.title;
+          document.getElementById('editSchDueDateInput').value = item.dueDate;
+          const dateBtn = document.getElementById('btnOpenEditSchCalendar');
+          if (dateBtn) dateBtn.textContent = '📅 ' + formatThaiDate(item.dueDate, true);
+
+          const catSelect = document.getElementById('editSchCategorySelect');
+          const expCats = activeCategories().filter(c => c.type === 'expense');
+          catSelect.innerHTML = expCats.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+          catSelect.value = item.category || 'exp_bills';
+
+          const recurSel = document.getElementById('editSchRecurrenceSelect');
+          recurSel.value = item.recurrence || 'none';
+          document.getElementById('editSchInstallmentFields').style.display =
+            recurSel.value === 'installment' ? 'grid' : 'none';
+          document.getElementById('editSchInstCurInput').value = item.installmentCurrent || 1;
+          document.getElementById('editSchInstTotalInput').value = item.installmentTotal || 10;
+          document.getElementById('editSchNoteInput').value = item.note || '';
+
+          document.getElementById('editSchModalBackdrop').classList.add('open');
         }
         return;
       }

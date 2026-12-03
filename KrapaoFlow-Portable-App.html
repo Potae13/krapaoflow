@@ -1549,7 +1549,7 @@ button:active,
         <div>
           <div class="brand-title">
             KrapaoFlow
-            <span class="brand-badge">v14 • Smart No-Double-Deduct</span>
+            <span class="brand-badge">v15 • Edit Scheduled &amp; Smart Sync</span>
           </div>
           <div style="font-size:0.75rem;color:#94A3B8;">
             ทำงานแยกอิสระเข้าจากที่ไหนก็ได้ (iPad / MacBook) • ซิงค์ข้อมูลล่าสุดอัตโนมัติเมื่อต่อ Wi-Fi เดียวกัน
@@ -2615,6 +2615,76 @@ button:active,
     </div>
   </div>
 
+  <!-- =================================================================
+       MODAL 6: แก้ไขรายจ่ายล่วงหน้า & รายการประจำ (Edit Scheduled Expense Modal)
+       ================================================================= -->
+  <div class="modal-backdrop" id="editSchModalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" style="max-width:480px;">
+      <div class="modal-header" style="background:#4F46E5;">
+        <div style="font-weight:800;font-size:1.05rem;">✏️ แก้ไขรายจ่ายล่วงหน้า</div>
+        <button type="button" id="btnCloseEditSchModal" style="background:transparent;border:none;color:#FFF;font-size:1.3rem;cursor:pointer;">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="editSchForm">
+          <input type="hidden" id="editSchIdInput" />
+
+          <div class="form-group">
+            <label class="form-label" for="editSchAmountInput">จำนวนเงินที่ต้องเตรียม (บาท)</label>
+            <input type="text" inputmode="decimal" id="editSchAmountInput" class="text-input" style="margin-top:6px;font-size:1.45rem;font-weight:800;color:#4F46E5;" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="editSchTitleInput">ชื่อรายการ</label>
+            <input type="text" id="editSchTitleInput" class="text-input" style="margin-top:6px;" required />
+          </div>
+
+          <div class="form-group" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <label class="form-label">วันครบกำหนดชำระ</label>
+              <input type="hidden" id="editSchDueDateInput" />
+              <button type="button" class="text-input" id="btnOpenEditSchCalendar" style="margin-top:6px;text-align:left;font-weight:700;cursor:pointer;">
+                📅 เลือกวันที่
+              </button>
+            </div>
+            <div>
+              <label class="form-label" for="editSchCategorySelect">หมวดหมู่</label>
+              <select id="editSchCategorySelect" class="select-filter" style="width:100%;margin-top:6px;"></select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="editSchRecurrenceSelect">🔁 ความถี่การเกิดซ้ำ</label>
+            <select id="editSchRecurrenceSelect" class="select-filter" style="width:100%;margin-top:6px;">
+              <option value="none">ครั้งเดียว (ไม่เกิดซ้ำ)</option>
+              <option value="monthly">🔁 ประจำทุกเดือน</option>
+              <option value="weekly">🔁 ประจำทุกสัปดาห์</option>
+              <option value="installment">💳 ผ่อนชำระเป็นงวด</option>
+            </select>
+            <div id="editSchInstallmentFields" style="display:none;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+              <div>
+                <label class="form-label">งวดปัจจุบัน</label>
+                <input type="text" inputmode="numeric" id="editSchInstCurInput" class="text-input" value="1" />
+              </div>
+              <div>
+                <label class="form-label">ทั้งหมด (งวด)</label>
+                <input type="text" inputmode="numeric" id="editSchInstTotalInput" class="text-input" value="10" />
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="editSchNoteInput">หมายเหตุ</label>
+            <input type="text" id="editSchNoteInput" class="text-input" style="margin-top:6px;" />
+          </div>
+
+          <button type="submit" class="btn-submit scheduled">
+            💾 บันทึกการแก้ไข
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- Fixed Bottom App Tab Bar for iPad Portrait & Mobile WebApp -->
   <nav class="bottom-app-tabbar" id="bottomAppTabBar" aria-label="แถบเมนูด่วนด้านล่าง">
     <button type="button" class="bottom-tab-item active" data-nav-view="record">
@@ -3020,13 +3090,15 @@ button:active,
       const oldTestIds = new Set(['sch-1794935293091-fofp', 'sch-1794936258057-8omf', 'sch-1794936329941-1kds', 'sch-1794936470842-h0ut', 'sch-1794936518075-etag']);
       state.store.scheduledExpenses = state.store.scheduledExpenses.filter(s => !oldTestIds.has(s.id));
 
-      for (const item of USER_SCHEDULED_EXPENSES) {
-        const idx = state.store.scheduledExpenses.findIndex(s => s.id === item.id);
-        if (idx >= 0) {
-          state.store.scheduledExpenses[idx] = { ...state.store.scheduledExpenses[idx], ...item };
-        } else {
-          state.store.scheduledExpenses.push(item);
+      // Seed the 5 user scheduled expenses ONCE so later user edits/deletes are never overwritten
+      if (!state.store.userSeededV1) {
+        for (const item of USER_SCHEDULED_EXPENSES) {
+          const exists = state.store.scheduledExpenses.some(s => s.id === item.id);
+          if (!exists) {
+            state.store.scheduledExpenses.push(item);
+          }
         }
+        state.store.userSeededV1 = true;
       }
 
       // One-time clear of old transactions per user request ("ลบรายรับรายจ่ายให้หน่อย จะอัพใหม่เอง") while keeping scheduledExpenses
@@ -4321,6 +4393,7 @@ button:active,
                    <button type="button" class="btn-pay-now" data-pay-scheduled="${item.id}" style="background:#4F46E5;" title="ติ๊กว่าจ่ายแล้วพร้อมเพิ่มรายการรายจ่ายใหม่เข้าไปด้วย">✓ จ่ายแล้ว (+หักยอดใหม่)</button>`
                 : ''
             }
+            <button type="button" class="btn-action-sm" data-edit-scheduled="${item.id}" title="แก้ไขจำนวนเงิน/รายละเอียด">✏️ แก้ไข</button>
             <button type="button" class="btn-delete-icon" data-del-scheduled="${item.id}">🗑️</button>
           </div>
         </div>
@@ -4708,6 +4781,7 @@ button:active,
     if (ctx === 'target') return (state.store.settings && state.store.settings.targetDate) || getTodayStr(15);
     if (ctx === 'scheduled') return document.getElementById('schDueDateInput').value || getTodayStr(7);
     if (ctx === 'editTx') return document.getElementById('editTxDateInput').value || state.selectedDate;
+    if (ctx === 'editSch') return document.getElementById('editSchDueDateInput').value || getTodayStr(7);
     if (ctx === 'lineStart') return document.getElementById('lineFilterStartInput').value || getTodayStr(-7);
     if (ctx === 'lineEnd') return document.getElementById('lineFilterEndInput').value || getTodayStr(0);
     return state.selectedDate;
@@ -4779,6 +4853,10 @@ button:active,
       document.getElementById('editTxDateInput').value = dateStr;
       const editDateBtn = document.getElementById('btnOpenEditTxCalendar');
       if (editDateBtn) editDateBtn.textContent = '📅 ' + formatThaiDate(dateStr, true);
+    } else if (ctx === 'editSch') {
+      document.getElementById('editSchDueDateInput').value = dateStr;
+      const editSchBtn = document.getElementById('btnOpenEditSchCalendar');
+      if (editSchBtn) editSchBtn.textContent = '📅 ' + formatThaiDate(dateStr, true);
     } else if (ctx === 'lineStart') {
       document.getElementById('lineFilterStartInput').value = dateStr;
       const el = document.getElementById('lineFilterStartText');
@@ -4887,6 +4965,59 @@ button:active,
 
     const btnOpenEditTxCal = document.getElementById('btnOpenEditTxCalendar');
     if (btnOpenEditTxCal) btnOpenEditTxCal.addEventListener('click', () => openCustomCalendarModal('editTx'));
+
+    const btnOpenEditSchCal = document.getElementById('btnOpenEditSchCalendar');
+    if (btnOpenEditSchCal) btnOpenEditSchCal.addEventListener('click', () => openCustomCalendarModal('editSch'));
+
+    const btnCloseEditSch = document.getElementById('btnCloseEditSchModal');
+    if (btnCloseEditSch) {
+      btnCloseEditSch.addEventListener('click', () => {
+        document.getElementById('editSchModalBackdrop').classList.remove('open');
+      });
+    }
+
+    const editSchRecurSel = document.getElementById('editSchRecurrenceSelect');
+    if (editSchRecurSel) {
+      editSchRecurSel.addEventListener('change', e => {
+        document.getElementById('editSchInstallmentFields').style.display =
+          e.target.value === 'installment' ? 'grid' : 'none';
+      });
+    }
+
+    const editSchForm = document.getElementById('editSchForm');
+    if (editSchForm) {
+      editSchForm.addEventListener('submit', e => {
+        e.preventDefault();
+        const id = document.getElementById('editSchIdInput').value;
+        const item = state.store.scheduledExpenses.find(s => s.id === id);
+        if (item) {
+          const newAmt = parseFloat(String(document.getElementById('editSchAmountInput').value || '').replace(/,/g, ''));
+          if (!newAmt || newAmt <= 0) {
+            showToast('กรุณาระบุจำนวนเงินให้ถูกต้องครับ', '⚠️');
+            return;
+          }
+          item.amount = newAmt;
+          item.title = document.getElementById('editSchTitleInput').value.trim() || item.title;
+          item.dueDate = document.getElementById('editSchDueDateInput').value || item.dueDate;
+          item.category = document.getElementById('editSchCategorySelect').value || item.category;
+          item.recurrence = document.getElementById('editSchRecurrenceSelect').value || 'none';
+          item.installmentCurrent = item.recurrence === 'installment'
+            ? Number(document.getElementById('editSchInstCurInput').value || 1)
+            : 0;
+          item.installmentTotal = item.recurrence === 'installment'
+            ? Number(document.getElementById('editSchInstTotalInput').value || 10)
+            : 0;
+          item.note = document.getElementById('editSchNoteInput').value.trim();
+          item.updatedAt = Date.now();
+
+          document.getElementById('editSchModalBackdrop').classList.remove('open');
+          saveLocalStore();
+          syncWithWifiServer(true);
+          renderAll();
+          showToast(`แก้ไข "${item.title}" (${formatCurrency(item.amount)}) เรียบร้อยแล้ว!`, '✏️');
+        }
+      });
+    }
 
     const btnCloseCustomCal = document.getElementById('btnCloseCustomCalendar');
     if (btnCloseCustomCal) {
@@ -5479,6 +5610,35 @@ button:active,
           syncWithWifiServer(false);
           renderAll();
           showToast(`บันทึกจ่ายจริง "${item.title}"${autoNextMsg}`, '✅');
+        }
+        return;
+      }
+
+      const editBtn = e.target.closest('[data-edit-scheduled]');
+      if (editBtn) {
+        const item = state.store.scheduledExpenses.find(s => s.id === editBtn.dataset.editScheduled);
+        if (item) {
+          document.getElementById('editSchIdInput').value = item.id;
+          document.getElementById('editSchAmountInput').value = item.amount;
+          document.getElementById('editSchTitleInput').value = item.title;
+          document.getElementById('editSchDueDateInput').value = item.dueDate;
+          const dateBtn = document.getElementById('btnOpenEditSchCalendar');
+          if (dateBtn) dateBtn.textContent = '📅 ' + formatThaiDate(item.dueDate, true);
+
+          const catSelect = document.getElementById('editSchCategorySelect');
+          const expCats = activeCategories().filter(c => c.type === 'expense');
+          catSelect.innerHTML = expCats.map(c => `<option value="${c.id}">${c.icon} ${c.name}</option>`).join('');
+          catSelect.value = item.category || 'exp_bills';
+
+          const recurSel = document.getElementById('editSchRecurrenceSelect');
+          recurSel.value = item.recurrence || 'none';
+          document.getElementById('editSchInstallmentFields').style.display =
+            recurSel.value === 'installment' ? 'grid' : 'none';
+          document.getElementById('editSchInstCurInput').value = item.installmentCurrent || 1;
+          document.getElementById('editSchInstTotalInput').value = item.installmentTotal || 10;
+          document.getElementById('editSchNoteInput').value = item.note || '';
+
+          document.getElementById('editSchModalBackdrop').classList.add('open');
         }
         return;
       }
