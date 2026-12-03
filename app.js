@@ -383,6 +383,16 @@
           state.store.scheduledExpenses.push(item);
         }
       }
+
+      // One-time clear of old transactions per user request ("ลบรายรับรายจ่ายให้หน่อย จะอัพใหม่เอง") while keeping scheduledExpenses
+      const ONE_TIME_TX_CLEAR_EPOCH = 1796283511554;
+      if (Number(state.store.txClearEpoch || 0) < ONE_TIME_TX_CLEAR_EPOCH) {
+        state.store.transactions = (state.store.transactions || []).filter(
+          t => Number(t.updatedAt || t.createdAt || 0) > ONE_TIME_TX_CLEAR_EPOCH
+        );
+        state.store.txClearEpoch = ONE_TIME_TX_CLEAR_EPOCH;
+      }
+
       saveLocalStore();
     } catch (e) {
       console.warn('Could not load local store:', e);
@@ -438,13 +448,26 @@
       return;
     }
 
-    const mergeList = (listA = [], listB = []) => {
+    const incomingTxClear = Number(serverStore.txClearEpoch || 0);
+    const localTxClear = Number(state.store.txClearEpoch || 0);
+    if (incomingTxClear > localTxClear) {
+      state.store.transactions = (state.store.transactions || []).filter(
+        t => Number(t.updatedAt || t.createdAt || 0) > incomingTxClear
+      );
+      state.store.txClearEpoch = incomingTxClear;
+      saveLocalStore();
+    }
+
+    const effectiveTxCutoff = Math.max(Number(state.store.resetEpoch || 0), Number(state.store.txClearEpoch || 0));
+
+    const mergeList = (listA = [], listB = [], cutoff = 0) => {
       const map = new Map();
       for (const item of listA) {
         if (item && item.id) map.set(item.id, item);
       }
       for (const item of listB) {
         if (!item || !item.id) continue;
+        if (cutoff > 0 && Number(item.updatedAt || item.createdAt || 0) <= cutoff) continue;
         const existing = map.get(item.id);
         if (!existing || Number(item.updatedAt || 0) >= Number(existing.updatedAt || 0)) {
           map.set(item.id, item);
@@ -453,8 +476,8 @@
       return Array.from(map.values());
     };
 
-    state.store.transactions = mergeList(state.store.transactions, serverStore.transactions);
-    state.store.scheduledExpenses = mergeList(state.store.scheduledExpenses, serverStore.scheduledExpenses);
+    state.store.transactions = mergeList(state.store.transactions, serverStore.transactions, effectiveTxCutoff);
+    state.store.scheduledExpenses = mergeList(state.store.scheduledExpenses, serverStore.scheduledExpenses, Number(state.store.resetEpoch || 0));
     if (Array.isArray(serverStore.categories)) {
       state.store.categories = mergeList(state.store.categories, serverStore.categories);
     }
@@ -528,6 +551,7 @@
     const compactStore = {
       version: state.store.version,
       resetEpoch: state.store.resetEpoch,
+      txClearEpoch: state.store.txClearEpoch || 0,
       lastUpdated: Date.now(),
       settings: state.store.settings,
       categories: state.store.categories,
@@ -2697,6 +2721,18 @@
     document.getElementById('btnExportCsvFromDash').addEventListener('click', exportCurrentTransactionsToCsv);
     document.getElementById('btnPrintPdfTx').addEventListener('click', () => window.print());
     document.getElementById('btnPrintReportFromDash').addEventListener('click', () => window.print());
+
+    const btnClearOnlyTx = document.getElementById('btnClearOnlyTx');
+    if (btnClearOnlyTx) {
+      btnClearOnlyTx.addEventListener('click', () => {
+        state.store.transactions = [];
+        state.store.txClearEpoch = Date.now();
+        saveLocalStore();
+        syncWithWifiServer(true);
+        renderAll();
+        showToast('ล้างรายการรับ-จ่ายทั้งหมดเรียบร้อยแล้ว (รายจ่ายล่วงหน้ายังอยู่ครบ)!', '🗑️');
+      });
+    }
 
     document.querySelectorAll('[data-sch-offset]').forEach(btn => {
       btn.addEventListener('click', () => {
