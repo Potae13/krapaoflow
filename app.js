@@ -1621,6 +1621,11 @@
         recurBadge = `<span class="due-badge recur">💳 ผ่อนงวดที่ ${item.installmentCurrent || 1}/${item.installmentTotal || 10}</span>`;
       }
 
+      const matchedTx = !item.isPaid ? findMatchingExpenseForScheduled(item) : null;
+      const matchedHint = matchedTx
+        ? `<div style="margin-top:4px;font-size:0.75rem;color:#047857;font-weight:700;">🔗 พบยอด ${formatCurrency(matchedTx.amount)} ถูกบันทึกจ่ายแล้วเมื่อ ${formatThaiDate(matchedTx.date, false)} (แนะนำกด "ไม่หักยอดซ้ำ")</div>`
+        : '';
+
       return `
         <div class="scheduled-item ${item.isPaid ? 'paid' : ''}">
           <div class="sch-info">
@@ -1635,14 +1640,16 @@
                   🎯 ตั้งเป็นวันเป้าหมาย
                 </span>
               </div>
+              ${matchedHint}
             </div>
           </div>
 
-          <div style="display:flex;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
             <span style="font-weight:800;font-size:1.05rem;color:#4F46E5;">${formatCurrency(item.amount)}</span>
             ${
               !item.isPaid
-                ? `<button type="button" class="btn-pay-now" data-pay-scheduled="${item.id}">✓ จ่ายแล้ว</button>`
+                ? `<button type="button" class="btn-pay-now" data-mark-paid-nomoney="${item.id}" style="background:#059669;" title="ติ๊กว่าจ่ายแล้วโดยไม่หักเงินเพิ่มในรายจ่าย (ใช้เมื่อดึงยอดจากธนาคารมาแล้ว)">✓ จ่ายแล้ว (ไม่หักยอดซ้ำ)</button>
+                   <button type="button" class="btn-pay-now" data-pay-scheduled="${item.id}" style="background:#4F46E5;" title="ติ๊กว่าจ่ายแล้วพร้อมเพิ่มรายการรายจ่ายใหม่เข้าไปด้วย">✓ จ่ายแล้ว (+หักยอดใหม่)</button>`
                 : ''
             }
             <button type="button" class="btn-delete-icon" data-del-scheduled="${item.id}">🗑️</button>
@@ -1650,6 +1657,62 @@
         </div>
       `;
     }).join('');
+  }
+
+  function findMatchingExpenseForScheduled(schItem) {
+    if (!schItem || schItem.isPaid) return null;
+    const schAmt = Number(schItem.amount || 0);
+    const [sy, sm, sd] = (schItem.dueDate || getTodayStr(0)).split('-').map(Number);
+    const schTime = new Date(sy, sm - 1, sd).getTime();
+
+    return activeTransactions().find(tx => {
+      if (tx.type !== 'expense') return false;
+      if (Math.abs(Number(tx.amount || 0) - schAmt) >= 0.01) return false;
+      const [ty, tm, td] = (tx.date || '').split('-').map(Number);
+      if (!ty || !tm || !td) return false;
+      const txTime = new Date(ty, tm - 1, td).getTime();
+      const diffDays = Math.abs(txTime - schTime) / 86400000;
+      return diffDays <= 10;
+    }) || null;
+  }
+
+  function createNextRecurrenceIfNeeded(item, now) {
+    if (item.recurrence === 'monthly') {
+      const nextDue = addMonthsToDateStr(item.dueDate, 1);
+      state.store.scheduledExpenses.push({
+        ...item,
+        id: `sch-recur-${now}-${Math.random().toString(36).slice(2, 5)}`,
+        dueDate: nextDue,
+        isPaid: false,
+        updatedAt: now + 1
+      });
+      return ` และสร้างงวดเดือนถัดไป (${formatThaiDate(nextDue, false)}) อัตโนมัติแล้ว!`;
+    }
+    if (item.recurrence === 'weekly') {
+      const nextDue = addDaysToDateStr(item.dueDate, 7);
+      state.store.scheduledExpenses.push({
+        ...item,
+        id: `sch-recur-${now}-${Math.random().toString(36).slice(2, 5)}`,
+        dueDate: nextDue,
+        isPaid: false,
+        updatedAt: now + 1
+      });
+      return ` และสร้างงวดสัปดาห์ถัดไปอัตโนมัติแล้ว!`;
+    }
+    if (item.recurrence === 'installment' && Number(item.installmentCurrent) < Number(item.installmentTotal)) {
+      const nextDue = addMonthsToDateStr(item.dueDate, 1);
+      const nextInst = Number(item.installmentCurrent) + 1;
+      state.store.scheduledExpenses.push({
+        ...item,
+        id: `sch-inst-${now}-${Math.random().toString(36).slice(2, 5)}`,
+        dueDate: nextDue,
+        installmentCurrent: nextInst,
+        isPaid: false,
+        updatedAt: now + 1
+      });
+      return ` และตั้งงวดถัดไป (${nextInst}/${item.installmentTotal}) อัตโนมัติแล้ว!`;
+    }
+    return '';
   }
 
   // --- VIEW 5: SYNC & ANYWHERE ACCESS ---
@@ -2687,6 +2750,22 @@
     });
 
     document.getElementById('scheduledExpensesList').addEventListener('click', e => {
+      const noMoneyBtn = e.target.closest('[data-mark-paid-nomoney]');
+      if (noMoneyBtn) {
+        const item = state.store.scheduledExpenses.find(s => s.id === noMoneyBtn.dataset.markPaidNomoney);
+        if (item && !item.isPaid) {
+          const now = Date.now();
+          item.isPaid = true;
+          item.updatedAt = now;
+          const autoNextMsg = createNextRecurrenceIfNeeded(item, now);
+          saveLocalStore();
+          syncWithWifiServer(false);
+          renderAll();
+          showToast(`ทำเครื่องหมายจ่ายแล้ว "${item.title}" (ไม่หักยอดซ้ำ)${autoNextMsg}`, '✅');
+        }
+        return;
+      }
+
       const payBtn = e.target.closest('[data-pay-scheduled]');
       if (payBtn) {
         const item = state.store.scheduledExpenses.find(s => s.id === payBtn.dataset.payScheduled);
@@ -2713,40 +2792,7 @@
             deleted: false
           });
 
-          let autoNextMsg = '';
-          if (item.recurrence === 'monthly') {
-            const nextDue = addMonthsToDateStr(item.dueDate, 1);
-            state.store.scheduledExpenses.push({
-              ...item,
-              id: `sch-recur-${now}`,
-              dueDate: nextDue,
-              isPaid: false,
-              updatedAt: now + 1
-            });
-            autoNextMsg = ` และสร้างงวดเดือนถัดไป (${formatThaiDate(nextDue, false)}) อัตโนมัติแล้ว!`;
-          } else if (item.recurrence === 'weekly') {
-            const nextDue = addDaysToDateStr(item.dueDate, 7);
-            state.store.scheduledExpenses.push({
-              ...item,
-              id: `sch-recur-${now}`,
-              dueDate: nextDue,
-              isPaid: false,
-              updatedAt: now + 1
-            });
-            autoNextMsg = ` และสร้างงวดสัปดาห์ถัดไปอัตโนมัติแล้ว!`;
-          } else if (item.recurrence === 'installment' && Number(item.installmentCurrent) < Number(item.installmentTotal)) {
-            const nextDue = addMonthsToDateStr(item.dueDate, 1);
-            const nextInst = Number(item.installmentCurrent) + 1;
-            state.store.scheduledExpenses.push({
-              ...item,
-              id: `sch-inst-${now}`,
-              dueDate: nextDue,
-              installmentCurrent: nextInst,
-              isPaid: false,
-              updatedAt: now + 1
-            });
-            autoNextMsg = ` และตั้งงวดถัดไป (${nextInst}/${item.installmentTotal}) อัตโนมัติแล้ว!`;
-          }
+          const autoNextMsg = createNextRecurrenceIfNeeded(item, now);
 
           saveLocalStore();
           syncWithWifiServer(false);
@@ -3080,6 +3126,7 @@
         const now = Date.now();
         const todayStr = getTodayStr(0);
 
+        let autoMatchedNames = [];
         checkedItems.forEach((item, idx) => {
           const noteParts = ['นำเข้าจาก Krungthai / LINE'];
           if (item.txTime) noteParts.push(`เวลา ${item.txTime}`);
@@ -3125,6 +3172,26 @@
               device: deviceProfile.name,
               deleted: false
             });
+
+            // Auto-match unpaid scheduled expense with the same amount within ±10 days (no double-deduction)
+            if (item.type === 'expense') {
+              const [iy, im, id] = item.date.split('-').map(Number);
+              const itemTime = new Date(iy, im - 1, id).getTime();
+              const matchedSch = (state.store.scheduledExpenses || []).find(s => {
+                if (s.deleted || s.isPaid) return false;
+                if (Math.abs(Number(s.amount || 0) - Number(item.amount || 0)) >= 0.01) return false;
+                const [sy, sm, sd] = (s.dueDate || '').split('-').map(Number);
+                if (!sy || !sm || !sd) return false;
+                const schTime = new Date(sy, sm - 1, sd).getTime();
+                return Math.abs(itemTime - schTime) / 86400000 <= 10;
+              });
+              if (matchedSch) {
+                matchedSch.isPaid = true;
+                matchedSch.updatedAt = now + idx + 1;
+                createNextRecurrenceIfNeeded(matchedSch, now + idx + 1);
+                autoMatchedNames.push(matchedSch.title);
+              }
+            }
           }
         });
 
@@ -3137,7 +3204,10 @@
         const titleEl = document.getElementById('lineDropZoneTitle');
         if (titleEl) titleEl.textContent = 'แตะที่นี่เพื่อเลือกไฟล์แชท LINE (.txt)';
         parsedLineItems = [];
-        showToast(`บันทึก ${checkedItems.length} รายการใหม่จาก LINE เรียบร้อยแล้ว!`, '🎉');
+        const matchSuffix = autoMatchedNames.length > 0
+          ? ` (จับคู่จ่ายแล้วอัตโนมัติ: ${autoMatchedNames.join(', ')})`
+          : '';
+        showToast(`บันทึก ${checkedItems.length} รายการใหม่จาก LINE เรียบร้อยแล้ว${matchSuffix}!`, '🎉');
       });
     }
   }
