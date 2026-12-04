@@ -7,7 +7,58 @@
 
   const STORAGE_KEY = 'krapaoflow_local_store_v4_clean';
   const PEER_ID_KEY = 'krapaoflow_peer_id';
+  const ROOM_CODE_KEY = 'krapaoflow_secret_room_code_v2';
+  const LAN_TOKEN_KEY = 'krapaoflow_lan_sync_token';
   const PERMANENT_BONJOUR_URL = window.__PERMANENT_BONJOUR_URL__ || 'http://sakulpongs-macbook-air.local:3456';
+
+  function generateSecureId(prefix = 'id') {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+        return `${prefix}-${crypto.randomUUID()}`;
+      }
+    } catch (e) {}
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  function generateRandomRoomCode() {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        const bytes = new Uint8Array(8);
+        crypto.getRandomValues(bytes);
+        const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        return `KF-${hex}`;
+      }
+    } catch (e) {}
+    return `KF-${Math.random().toString(36).slice(2, 10).toUpperCase()}${Date.now().toString(36).toUpperCase()}`;
+  }
+
+  function getOrCreateRoomCode() {
+    if (window.__DEFAULT_ROOM_CODE__ && window.__DEFAULT_ROOM_CODE__ !== 'KP-8899') {
+      try { localStorage.setItem(ROOM_CODE_KEY, window.__DEFAULT_ROOM_CODE__); } catch (e) {}
+      return window.__DEFAULT_ROOM_CODE__;
+    }
+    try {
+      const saved = localStorage.getItem(ROOM_CODE_KEY);
+      if (saved && saved !== 'KP-8899') return saved;
+      const generated = generateRandomRoomCode();
+      localStorage.setItem(ROOM_CODE_KEY, generated);
+      return generated;
+    } catch (e) {
+      return generateRandomRoomCode();
+    }
+  }
+
+  function getLanSyncToken() {
+    if (window.__LAN_SYNC_TOKEN__) {
+      try { localStorage.setItem(LAN_TOKEN_KEY, window.__LAN_SYNC_TOKEN__); } catch (e) {}
+      return window.__LAN_SYNC_TOKEN__;
+    }
+    try {
+      return localStorage.getItem(LAN_TOKEN_KEY) || '';
+    } catch (e) {
+      return '';
+    }
+  }
 
   // Clear legacy seed & stale hardcoded IP keys so app never gets stuck on an old Wi-Fi IP
   try {
@@ -169,7 +220,7 @@
       lanUrl: getDefaultHubBaseUrl(),
       mdnsUrl: 'MacBook.local',
       launchAgentActive: true,
-      syncRoomCode: 'KP-8899',
+      syncRoomCode: getOrCreateRoomCode(),
       connectedPeers: []
     },
 
@@ -178,9 +229,9 @@
       resetEpoch: 0,
       lastUpdated: Date.now(),
       settings: {
-        targetDate: getTodayStr(7),
+        targetDate: '2026-12-25',
         targetMode: 'net_shortfall',
-        syncRoomCode: 'KP-8899',
+        syncRoomCode: getOrCreateRoomCode(),
         updatedAt: Date.now()
       },
       categories: createInitialCategories(),
@@ -375,6 +426,24 @@
       const oldTestIds = new Set(['sch-1794935293091-fofp', 'sch-1794936258057-8omf', 'sch-1794936329941-1kds', 'sch-1794936470842-h0ut', 'sch-1794936518075-etag']);
       state.store.scheduledExpenses = state.store.scheduledExpenses.filter(s => !oldTestIds.has(s.id));
 
+      // Migrate away from hardcoded insecure KP-8899 room code
+      if (!state.store.settings) state.store.settings = {};
+      if (!state.store.settings.syncRoomCode || state.store.settings.syncRoomCode === 'KP-8899') {
+        state.store.settings.syncRoomCode = getOrCreateRoomCode();
+      } else {
+        try { localStorage.setItem(ROOM_CODE_KEY, state.store.settings.syncRoomCode); } catch (e) {}
+      }
+
+      // Remove legacy duplicate test scheduled entries if present
+      const legacyDupIds = new Set([
+        'sch-1794935293091-fofp',
+        'sch-1794936258057-8omf',
+        'sch-1794936329941-1kds',
+        'sch-1794936470842-h0ut',
+        'sch-1794936518075-etag'
+      ]);
+      state.store.scheduledExpenses = state.store.scheduledExpenses.filter(s => !legacyDupIds.has(s.id));
+
       // Seed the 5 user scheduled expenses ONCE so later user edits/deletes are never overwritten
       if (!state.store.userSeededV1) {
         for (const item of USER_SCHEDULED_EXPENSES) {
@@ -535,19 +604,60 @@
     return null;
   }
 
-  function getSameWifiP2pTopic(wifiIp) {
+  async function sha256Hex(str) {
+    const buf = new TextEncoder().encode(str);
+    const hash = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function deriveAesKeyFromRoomCode(roomCode) {
+    const rawHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('krapaoflow-e2ee-v5:' + roomCode));
+    return crypto.subtle.importKey('raw', rawHash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  }
+
+  async function encryptP2pPayload(obj, roomCode) {
+    const key = await deriveAesKeyFromRoomCode(roomCode);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encoded = new TextEncoder().encode(JSON.stringify(obj));
+    const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+    const toB64 = arr => btoa(String.fromCharCode(...new Uint8Array(arr)));
+    return JSON.stringify({
+      v: 5,
+      enc: 'AES-GCM',
+      iv: toB64(iv),
+      ct: toB64(cipherBuf)
+    });
+  }
+
+  async function decryptP2pPayload(rawText, roomCode) {
+    const parsed = JSON.parse(rawText);
+    if (!parsed || parsed.v !== 5 || parsed.enc !== 'AES-GCM' || !parsed.iv || !parsed.ct) {
+      return null; // Reject unencrypted or legacy plaintext messages
+    }
+    const key = await deriveAesKeyFromRoomCode(roomCode);
+    const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromB64(parsed.iv) },
+      key,
+      fromB64(parsed.ct)
+    );
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  async function getSameWifiP2pTopic(wifiIp) {
     if (!wifiIp) return null;
-    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || 'KP-8899';
-    const cleanRoom = roomCode.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const cleanIp = wifiIp.replace(/[^a-zA-Z0-9]/g, '_');
-    return `krapaoflow_wifi_v4_${cleanRoom}_${cleanIp}`;
+    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
+    const digest = await sha256Hex(`krapaoflow_v5_topic:${roomCode}:${wifiIp}`);
+    return `kf_e2ee_${digest.slice(0, 28)}`;
   }
 
   async function pushToSameWifiP2pChannel(msgType = 'WIFI_P2P_SYNC') {
+    if (!window.crypto || !window.crypto.subtle) return false;
     const wifiIp = currentWifiGatewayIp || (await detectWifiGatewayIp());
     if (!wifiIp) return false;
     currentWifiGatewayIp = wifiIp;
-    const topic = getSameWifiP2pTopic(wifiIp);
+    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
+    const topic = await getSameWifiP2pTopic(wifiIp);
     if (!topic) return false;
 
     const compactStore = {
@@ -565,18 +675,20 @@
     };
 
     try {
+      const encryptedBody = await encryptP2pPayload({
+        type: msgType,
+        originPeerId: peerId,
+        deviceName: deviceProfile.name,
+        deviceType: deviceProfile.type,
+        wifiIp,
+        roomCode,
+        timestamp: Date.now(),
+        store: compactStore
+      }, roomCode);
+
       await fetch(`https://ntfy.sh/${topic}`, {
         method: 'POST',
-        body: JSON.stringify({
-          type: msgType,
-          originPeerId: peerId,
-          deviceName: deviceProfile.name,
-          deviceType: deviceProfile.type,
-          wifiIp,
-          roomCode: (state.store.settings && state.store.settings.syncRoomCode) || 'KP-8899',
-          timestamp: Date.now(),
-          store: compactStore
-        })
+        body: encryptedBody
       });
       state.wifiConnected = true;
       state.lastSyncedAt = Date.now();
@@ -587,10 +699,12 @@
   }
 
   async function initSameWifiP2pChannel() {
+    if (!window.crypto || !window.crypto.subtle) return;
     const wifiIp = await detectWifiGatewayIp();
     if (!wifiIp) return;
     currentWifiGatewayIp = wifiIp;
-    const topic = getSameWifiP2pTopic(wifiIp);
+    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
+    const topic = await getSameWifiP2pTopic(wifiIp);
     if (!topic) return;
 
     p2pPeersMap.set(peerId, {
@@ -598,10 +712,10 @@
       deviceName: deviceProfile.name,
       deviceType: deviceProfile.type,
       ip: `Wi-Fi Gateway ${wifiIp}`,
-      roomCode: (state.store.settings && state.store.settings.syncRoomCode) || 'KP-8899'
+      roomCode
     });
 
-    // 1. Pull latest cached messages on this Wi-Fi channel (even if the other device synced earlier & was turned off!)
+    // 1. Pull latest encrypted messages on this Wi-Fi channel
     try {
       const pollRes = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=12h`);
       if (pollRes.ok) {
@@ -611,7 +725,7 @@
           try {
             const outer = JSON.parse(line);
             if (outer && outer.event === 'message' && outer.message) {
-              const payload = JSON.parse(outer.message);
+              const payload = await decryptP2pPayload(outer.message, roomCode);
               if (payload && payload.store) {
                 mergeIncomingStore(payload.store, false);
                 if (payload.originPeerId) {
@@ -633,7 +747,7 @@
       }
     } catch (e) {}
 
-    // 2. Subscribe to real-time Same-Wi-Fi P2P SSE stream
+    // 2. Subscribe to real-time encrypted Same-Wi-Fi P2P SSE stream
     if (p2pWifiEventSource && currentP2pTopic === topic) return;
     if (p2pWifiEventSource) {
       try { p2pWifiEventSource.close(); } catch (e) {}
@@ -642,11 +756,11 @@
 
     try {
       p2pWifiEventSource = new EventSource(`https://ntfy.sh/${topic}/sse`);
-      p2pWifiEventSource.onmessage = event => {
+      p2pWifiEventSource.onmessage = async event => {
         try {
           const outer = JSON.parse(event.data);
           if (!outer || !outer.message) return;
-          const payload = JSON.parse(outer.message);
+          const payload = await decryptP2pPayload(outer.message, roomCode);
           if (!payload || payload.originPeerId === peerId) return;
 
           p2pPeersMap.set(payload.originPeerId, {
@@ -745,23 +859,30 @@
 
     try {
       let base = getApiBase();
-      const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || 'KP-8899';
+      const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
+      const syncToken = getLanSyncToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (syncToken) headers['X-Sync-Key'] = syncToken;
+
+      const syncBody = JSON.stringify({
+        peerId,
+        deviceName: deviceProfile.name,
+        deviceType: deviceProfile.type,
+        roomCode,
+        resetEpoch: state.store.resetEpoch || 0,
+        txClearEpoch: state.store.txClearEpoch || 0,
+        transactions: state.store.transactions,
+        scheduledExpenses: state.store.scheduledExpenses,
+        categories: state.store.categories,
+        settings: state.store.settings
+      });
 
       let response;
       try {
         response = await fetch(`${base}/api/sync`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            peerId,
-            deviceName: deviceProfile.name,
-            deviceType: deviceProfile.type,
-            roomCode,
-            transactions: state.store.transactions,
-            scheduledExpenses: state.store.scheduledExpenses,
-            categories: state.store.categories,
-            settings: state.store.settings
-          })
+          headers,
+          body: syncBody
         });
       } catch (initialErr) {
         const discovered = await autoDiscoverWifiHub();
@@ -770,17 +891,8 @@
         connectRealtimeStream();
         response = await fetch(`${base}/api/sync`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            peerId,
-            deviceName: deviceProfile.name,
-            deviceType: deviceProfile.type,
-            roomCode,
-            transactions: state.store.transactions,
-            scheduledExpenses: state.store.scheduledExpenses,
-            categories: state.store.categories,
-            settings: state.store.settings
-          })
+          headers,
+          body: syncBody
         });
       }
 
@@ -824,12 +936,13 @@
     }
 
     const base = getApiBase();
-    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || 'KP-8899';
+    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
     const params = new URLSearchParams({
       peerId,
       deviceName: deviceProfile.name,
       deviceType: deviceProfile.type,
-      roomCode
+      roomCode,
+      syncKey: getLanSyncToken()
     });
 
     try {
@@ -1758,7 +1871,7 @@
     }
     const peers = Array.from(combinedPeersMap.values());
     const peerCount = Math.max(1, peers.length);
-    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || 'KP-8899';
+    const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
 
     if (state.wifiConnected) {
       dot.className = 'sync-dot';
@@ -2612,12 +2725,19 @@
       const now = Date.now();
 
       if (state.entryMode === 'scheduled') {
+        const dupSch = activeScheduledExpenses().find(
+          s => !s.isPaid && s.dueDate === dateVal && Math.abs(Number(s.amount) - amount) < 0.01 && s.title.trim() === title
+        );
+        if (dupSch) {
+          showToast(`มีรายจ่ายล่วงหน้า "${title}" (${formatCurrency(amount)}) ในวันนี้อยู่แล้วครับ`, '⚠️');
+          return;
+        }
         const recurrence = document.getElementById('entryRecurrenceSelect').value || 'none';
         const instCur = Number(document.getElementById('entryInstCurrent').value || 1);
         const instTot = Number(document.getElementById('entryInstTotal').value || 10);
 
         state.store.scheduledExpenses.push({
-          id: `sch-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          id: generateSecureId('sch'),
           title,
           amount,
           category: state.selectedCategory,
@@ -2634,7 +2754,7 @@
         showToast(`ตั้งรายจ่ายล่วงหน้า "${title}" (${formatCurrency(amount)}) แล้ว`, '⏰');
       } else {
         state.store.transactions.push({
-          id: `tx-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          id: generateSecureId('tx'),
           type: state.entryMode,
           amount,
           category: state.selectedCategory,
@@ -2786,8 +2906,9 @@
     const btnClearOnlyTx = document.getElementById('btnClearOnlyTx');
     if (btnClearOnlyTx) {
       btnClearOnlyTx.addEventListener('click', () => {
-        state.store.transactions = [];
-        state.store.txClearEpoch = Date.now();
+        const now = Date.now();
+        state.store.transactions = (state.store.transactions || []).map(t => ({ ...t, deleted: true, updatedAt: now }));
+        state.store.txClearEpoch = now;
         saveLocalStore();
         syncWithWifiServer(true);
         renderAll();
@@ -2819,9 +2940,16 @@
       }
       const catObj = getCategoryById(category);
       const title = rawTitle || (catObj ? catObj.name : 'รายจ่ายล่วงหน้า');
+      const dupSch = activeScheduledExpenses().find(
+        s => !s.isPaid && s.dueDate === dueDate && Math.abs(Number(s.amount) - amount) < 0.01 && s.title.trim() === title
+      );
+      if (dupSch) {
+        showToast(`มีรายจ่ายล่วงหน้า "${title}" (${formatCurrency(amount)}) ในวันนี้อยู่แล้วครับ`, '⚠️');
+        return;
+      }
       const now = Date.now();
       state.store.scheduledExpenses.push({
-        id: `sch-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        id: generateSecureId('sch'),
         title,
         amount,
         category,
@@ -2989,7 +3117,8 @@
     });
 
     document.getElementById('btnSaveSyncHubUrl').addEventListener('click', async () => {
-      const roomCode = document.getElementById('syncRoomCodeInput').value.trim() || 'KP-8899';
+      const roomCode = document.getElementById('syncRoomCodeInput').value.trim() || getOrCreateRoomCode();
+      try { localStorage.setItem(ROOM_CODE_KEY, roomCode); } catch (e) {}
       state.store.settings = {
         ...state.store.settings,
         syncRoomCode: roomCode,
@@ -3027,14 +3156,23 @@
     });
 
     document.getElementById('btnResetAllToZero').addEventListener('click', async () => {
-      state.store.transactions = [];
-      state.store.scheduledExpenses = [];
-      state.store.resetEpoch = Date.now();
+      const now = Date.now();
+      state.store.transactions = (state.store.transactions || []).map(t => ({ ...t, deleted: true, updatedAt: now }));
+      state.store.scheduledExpenses = (state.store.scheduledExpenses || []).map(s => ({ ...s, deleted: true, updatedAt: now }));
+      state.store.resetEpoch = now;
+      state.store.txClearEpoch = now;
       saveLocalStore();
       pushToSameWifiP2pChannel('HARD_RESET').catch(() => {});
       try {
         const base = getApiBase();
-        const res = await fetch(`${base}/api/reset-zero`, { method: 'POST' });
+        const syncToken = getLanSyncToken();
+        const headers = { 'Content-Type': 'application/json' };
+        if (syncToken) headers['X-Sync-Key'] = syncToken;
+        const res = await fetch(`${base}/api/reset-zero`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ confirmReset: 'CONFIRM_RESET' })
+        });
         const data = await res.json();
         if (data.ok && data.store) {
           mergeIncomingStore(data.store, true);
@@ -3649,17 +3787,11 @@
     renderAll();
     initEvents();
 
-    // Unregister any stuck Service Workers & clear stale caches so iPad always runs the latest code
+    // Register Offline-First Service Worker (caches static app shell for offline use)
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-      navigator.serviceWorker.getRegistrations().then(regs => {
-        regs.forEach(r => r.unregister().catch(() => {}));
+      navigator.serviceWorker.register('./sw.js?v=16').then(reg => {
+        reg.update().catch(() => {});
       }).catch(() => {});
-
-      if ('caches' in window) {
-        caches.keys().then(keys => {
-          keys.forEach(k => caches.delete(k).catch(() => {}));
-        }).catch(() => {});
-      }
     }
 
     initSameWifiP2pChannel();

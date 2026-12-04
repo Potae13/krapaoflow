@@ -17,7 +17,7 @@
         <div>
           <div class="brand-title">
             KrapaoFlow
-            <span class="brand-badge">v15 • Edit Scheduled &amp; Smart Sync</span>
+            <span class="brand-badge">v16 • E2EE &amp; Secure Sync</span>
           </div>
           <div style="font-size:0.75rem;color:#94A3B8;">
             ทำงานแยกอิสระเข้าจากที่ไหนก็ได้ (iPad / MacBook) • ซิงค์ข้อมูลล่าสุดอัตโนมัติเมื่อต่อ Wi-Fi เดียวกัน
@@ -743,7 +743,7 @@
               <div style="display:flex;gap:8px;align-items:flex-end;">
                 <div style="flex:1;">
                   <label class="form-label" style="color:#065F46;">รหัสห้องซิงค์ประจำตัวของคุณ (ตั้งให้ตรงกันทั้ง iPad และ MacBook):</label>
-                  <input type="text" id="syncRoomCodeInput" class="text-input" value="KP-8899" style="font-weight:800;margin-top:6px;" />
+                  <input type="text" id="syncRoomCodeInput" class="text-input" value="" placeholder="รหัสห้องลับเฉพาะของคุณ..." style="font-weight:800;margin-top:6px;" />
                 </div>
                 <button type="button" class="quick-amt-btn" id="btnSaveSyncHubUrl" style="flex:0;white-space:nowrap;height:42px;background:#059669;color:#FFF;border:none;padding:0 18px;">
                   บันทึกรหัสห้อง &amp; ซิงค์ทันที
@@ -777,7 +777,7 @@
                 </div>
                 <div style="font-size:0.76rem;color:var(--text-secondary);">
                   • สถานะวง Wi-Fi ปัจจุบัน: <strong id="wifiSubnetText" style="color:#059669;">กำลังตรวจสอบรหัสวง Wi-Fi...</strong><br/>
-                  • รหัสห้องซิงค์: <strong id="roomCodeDisplayText">KP-8899</strong><br/>
+                  • รหัสห้องซิงค์ (เข้ารหัส E2EE): <strong id="roomCodeDisplayText">-</strong><br/>
                   • ซิงค์ล่าสุดเมื่อ: <strong id="lastSyncedTimeText">เมื่อสักครู่</strong>
                 </div>
               </div>
@@ -1180,6 +1180,6 @@
   <!-- Toast Notifications -->
   <div class="toast-container" id="toastContainer" style="pointer-events:none;"></div>
 
-  <script src="./app.js?v=15"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>
