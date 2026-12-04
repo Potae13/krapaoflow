@@ -1,10 +1,10 @@
-const CACHE_NAME = 'krapaoflow-offline-v17';
+const CACHE_NAME = 'krapaoflow-offline-v18';
 const ASSETS = [
   './',
   './index.html',
   './webapp.html',
   './styles.css?v=17',
-  './app.js?v=17',
+  './app.js?v=18',
   './icon.svg'
 ];
 

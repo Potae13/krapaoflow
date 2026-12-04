@@ -1722,7 +1722,7 @@ button:active,
         <div>
           <div class="brand-title">
             KrapaoFlow
-            <span class="brand-badge">v17 • Clean UI &amp; Dark Mode</span>
+            <span class="brand-badge">v18 • Fast &amp; Reliable Sync</span>
           </div>
           <div style="font-size:0.82rem;color:#CBD5E1;">
             บันทึกรายรับ-รายจ่ายส่วนตัว • ซิงค์ข้อมูลอัตโนมัติเมื่อต่อ Wi-Fi เดียวกัน
@@ -3576,20 +3576,42 @@ button:active,
     return JSON.parse(new TextDecoder().decode(plainBuf));
   }
 
-  async function getSameWifiP2pTopic(wifiIp) {
-    if (!wifiIp) return null;
+  const p2pChunkBatches = new Map();
+
+  async function getSameWifiP2pTopic() {
     const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
-    const digest = await sha256Hex(`krapaoflow_v5_topic:${roomCode}:${wifiIp}`);
+    const digest = await sha256Hex(`krapaoflow_v5_room:${roomCode}`);
     return `kf_e2ee_${digest.slice(0, 28)}`;
+  }
+
+  async function processIncomingP2pRawMessage(rawMessage, roomCode) {
+    if (!rawMessage) return null;
+    try {
+      const parsed = JSON.parse(rawMessage);
+      if (parsed && parsed.chunked && parsed.batchId && parsed.total > 0) {
+        if (!p2pChunkBatches.has(parsed.batchId)) {
+          p2pChunkBatches.set(parsed.batchId, new Array(parsed.total).fill(null));
+        }
+        const arr = p2pChunkBatches.get(parsed.batchId);
+        arr[parsed.part] = parsed.data;
+        if (arr.every(x => typeof x === 'string')) {
+          p2pChunkBatches.delete(parsed.batchId);
+          return await decryptP2pPayload(arr.join(''), roomCode);
+        }
+        return null;
+      }
+      return await decryptP2pPayload(rawMessage, roomCode);
+    } catch (e) {
+      return null;
+    }
   }
 
   async function pushToSameWifiP2pChannel(msgType = 'WIFI_P2P_SYNC') {
     if (!window.crypto || !window.crypto.subtle) return false;
-    const wifiIp = currentWifiGatewayIp || (await detectWifiGatewayIp());
-    if (!wifiIp) return false;
+    const wifiIp = currentWifiGatewayIp || (await detectWifiGatewayIp().catch(() => null)) || 'cloud';
     currentWifiGatewayIp = wifiIp;
     const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
-    const topic = await getSameWifiP2pTopic(wifiIp);
+    const topic = await getSameWifiP2pTopic();
     if (!topic) return false;
 
     const compactStore = {
@@ -3618,10 +3640,28 @@ button:active,
         store: compactStore
       }, roomCode);
 
-      await fetch(`https://ntfy.sh/${topic}`, {
-        method: 'POST',
-        body: encryptedBody
-      });
+      // Split into <=2,400-char chunks so ntfy.sh never exceeds its 4 KB message limit
+      const CHUNK_SIZE = 2400;
+      if (encryptedBody.length <= CHUNK_SIZE) {
+        const res = await fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: encryptedBody });
+        if (!res.ok) return false;
+      } else {
+        const total = Math.ceil(encryptedBody.length / CHUNK_SIZE);
+        const batchId = `${peerId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        for (let i = 0; i < total; i++) {
+          const partBody = JSON.stringify({
+            v: 5,
+            chunked: true,
+            batchId,
+            part: i,
+            total,
+            data: encryptedBody.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+          });
+          const res = await fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: partBody });
+          if (!res.ok) return false;
+        }
+      }
+
       state.wifiConnected = true;
       state.lastSyncedAt = Date.now();
       return true;
@@ -3632,22 +3672,21 @@ button:active,
 
   async function initSameWifiP2pChannel() {
     if (!window.crypto || !window.crypto.subtle) return;
-    const wifiIp = await detectWifiGatewayIp();
-    if (!wifiIp) return;
+    const wifiIp = (await detectWifiGatewayIp().catch(() => null)) || 'cloud';
     currentWifiGatewayIp = wifiIp;
     const roomCode = (state.store.settings && state.store.settings.syncRoomCode) || getOrCreateRoomCode();
-    const topic = await getSameWifiP2pTopic(wifiIp);
+    const topic = await getSameWifiP2pTopic();
     if (!topic) return;
 
     p2pPeersMap.set(peerId, {
       peerId,
       deviceName: deviceProfile.name,
       deviceType: deviceProfile.type,
-      ip: `Wi-Fi Gateway ${wifiIp}`,
+      ip: wifiIp,
       roomCode
     });
 
-    // 1. Pull latest encrypted messages on this Wi-Fi channel
+    // 1. Pull latest encrypted messages on this room channel
     try {
       const pollRes = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=12h`);
       if (pollRes.ok) {
@@ -3657,15 +3696,15 @@ button:active,
           try {
             const outer = JSON.parse(line);
             if (outer && outer.event === 'message' && outer.message) {
-              const payload = await decryptP2pPayload(outer.message, roomCode);
+              const payload = await processIncomingP2pRawMessage(outer.message, roomCode);
               if (payload && payload.store) {
                 mergeIncomingStore(payload.store, false);
                 if (payload.originPeerId) {
                   p2pPeersMap.set(payload.originPeerId, {
                     peerId: payload.originPeerId,
-                    deviceName: payload.deviceName || 'อุปกรณ์ในวง Wi-Fi เดียวกัน',
+                    deviceName: payload.deviceName || 'อุปกรณ์ที่จับคู่ไว้',
                     deviceType: payload.deviceType || 'ipad',
-                    ip: `Wi-Fi เดียวกัน (${wifiIp})`,
+                    ip: payload.wifiIp || 'Cloud',
                     roomCode: payload.roomCode
                   });
                 }
@@ -3679,7 +3718,7 @@ button:active,
       }
     } catch (e) {}
 
-    // 2. Subscribe to real-time encrypted Same-Wi-Fi P2P SSE stream
+    // 2. Subscribe to real-time encrypted P2P SSE stream
     if (p2pWifiEventSource && currentP2pTopic === topic) return;
     if (p2pWifiEventSource) {
       try { p2pWifiEventSource.close(); } catch (e) {}
@@ -3692,14 +3731,14 @@ button:active,
         try {
           const outer = JSON.parse(event.data);
           if (!outer || !outer.message) return;
-          const payload = await decryptP2pPayload(outer.message, roomCode);
+          const payload = await processIncomingP2pRawMessage(outer.message, roomCode);
           if (!payload || payload.originPeerId === peerId) return;
 
           p2pPeersMap.set(payload.originPeerId, {
             peerId: payload.originPeerId,
-            deviceName: payload.deviceName || 'อุปกรณ์ในวง Wi-Fi เดียวกัน',
+            deviceName: payload.deviceName || 'อุปกรณ์ที่จับคู่ไว้',
             deviceType: payload.deviceType || 'ipad',
-            ip: `Wi-Fi เดียวกัน (${wifiIp})`,
+            ip: payload.wifiIp || 'Cloud',
             roomCode: payload.roomCode
           });
 
@@ -3711,7 +3750,7 @@ button:active,
             state.lastSyncedAt = Date.now();
             renderAll();
             if (newCount > prevCount) {
-              showToast(`ซิงค์ข้อมูลจากหน่วยความจำของ ${payload.deviceName} (Wi-Fi เดียวกัน) แล้ว!`, '📲');
+              showToast(`ซิงค์ข้อมูลจาก ${payload.deviceName} แล้ว!`, '📲');
             }
           }
           if (payload.type === 'WIFI_PEER_HELLO') {
@@ -3719,7 +3758,7 @@ button:active,
           }
         } catch (e) {}
       };
-      // Announce presence & current memory to peers on the same Wi-Fi
+      // Announce presence & current memory to peers on the same room
       pushToSameWifiP2pChannel('WIFI_PEER_HELLO');
     } catch (e) {}
   }
@@ -6758,7 +6797,7 @@ button:active,
 
     // Register Offline-First Service Worker (caches static app shell for offline use)
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=17').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=18').then(reg => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
