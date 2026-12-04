@@ -1064,26 +1064,26 @@
       dateLabel.textContent = 'กำหนดชำระภายในวันที่ (Due Date)';
       btnNext7.style.display = 'inline-block';
       recurGroup.style.display = 'block';
-      submitBtn.className = 'btn-submit scheduled';
-      submitLabel.textContent = '⏰ บันทึกรายจ่ายล่วงหน้า';
+      if (submitBtn) submitBtn.className = 'btn-submit scheduled';
+      if (submitLabel) submitLabel.textContent = '⏰ บันทึกรายจ่ายล่วงหน้า';
       if (submitBtnTop) submitBtnTop.className = 'btn-submit scheduled';
       if (submitLabelTop) submitLabelTop.textContent = '⏰ บันทึกรายจ่ายล่วงหน้าทันที';
     } else if (state.entryMode === 'income') {
       dateLabel.textContent = 'วันที่รับเงิน';
       btnNext7.style.display = 'none';
       recurGroup.style.display = 'none';
-      submitBtn.className = 'btn-submit income';
-      submitLabel.textContent = '📈 บันทึกรายรับทันที';
+      if (submitBtn) submitBtn.className = 'btn-submit income';
+      if (submitLabel) submitLabel.textContent = '📈 บันทึกรายรับทันที';
       if (submitBtnTop) submitBtnTop.className = 'btn-submit income';
-      if (submitLabelTop) submitLabelTop.textContent = '📈 บันทึกรายรับทันที (ไม่ต้องกรอกชื่อก็ได้)';
+      if (submitLabelTop) submitLabelTop.textContent = '📈 บันทึกรายรับทันที';
     } else {
       dateLabel.textContent = 'วันที่จ่ายเงิน';
       btnNext7.style.display = 'none';
       recurGroup.style.display = 'none';
-      submitBtn.className = 'btn-submit expense';
-      submitLabel.textContent = '📉 บันทึกรายจ่ายทันที';
+      if (submitBtn) submitBtn.className = 'btn-submit expense';
+      if (submitLabel) submitLabel.textContent = '📉 บันทึกรายจ่ายทันที';
       if (submitBtnTop) submitBtnTop.className = 'btn-submit expense';
-      if (submitLabelTop) submitLabelTop.textContent = '📉 บันทึกรายจ่ายทันที (ไม่ต้องกรอกชื่อก็ได้)';
+      if (submitLabelTop) submitLabelTop.textContent = '📉 บันทึกรายจ่ายทันที';
     }
 
     const catType = state.entryMode === 'income' ? 'income' : 'expense';
@@ -1875,12 +1875,11 @@
 
     if (state.wifiConnected) {
       dot.className = 'sync-dot';
-      const wifiSig = currentWifiGatewayIp ? `Wi-Fi ${currentWifiGatewayIp}` : ((state.networkInfo && state.networkInfo.primarySubnet) || 'Wi-Fi เดียวกัน');
-      text.textContent = `ตรวจพบวง ${wifiSig} • ห้อง ${roomCode} • ซิงค์ข้อมูลล่าสุดแล้ว`;
+      text.textContent = 'เชื่อมต่อ Wi-Fi เดียวกัน • ซิงค์ข้อมูลล่าสุดแล้ว';
       peerBadge.textContent = `(${peerCount} เครื่อง)`;
     } else {
       dot.className = 'sync-dot standalone';
-      text.textContent = 'หน่วยความจำอิสระในเครื่อง (ใช้ได้แม้ปิดอีกเครื่อง • ซิงค์เมื่อต่อ Wi-Fi เดียวกัน)';
+      text.textContent = 'ใช้งานแบบออฟไลน์ (ข้อมูลอยู่ในเครื่อง)';
       peerBadge.textContent = '';
     }
 
@@ -1898,8 +1897,9 @@
     const permUrl = isHttpsCloud ? window.location.href : CLOUD_APP_URL;
     if (lanUrlEl) lanUrlEl.textContent = permUrl;
     if (subnetEl) {
-      const curIp = currentWifiGatewayIp || (state.networkInfo && state.networkInfo.primaryIp) || 'กำลังตรวจจับ...';
-      subnetEl.textContent = `ตรวจจับอัตโนมัติ (รหัสวง Wi-Fi: ${curIp})`;
+      subnetEl.textContent = state.wifiConnected
+        ? 'เชื่อมต่อวง Wi-Fi เดียวกันแล้ว'
+        : 'ยังไม่พบเครื่องอื่นในวง Wi-Fi เดียวกัน (ใช้งานออฟไลน์ได้ปกติ)';
     }
     if (roomDisplayEl) roomDisplayEl.textContent = roomCode;
     if (lastSyncEl) {
@@ -1922,8 +1922,8 @@
           const isSelf = p.peerId === peerId ? ' (เครื่องนี้)' : '';
           return `
             <div class="peer-row">
-              <span>${icon} <strong>${escapeHtml(p.deviceName)}${isSelf}</strong> <small style="color:#64748B;">(${p.ip || 'LAN'} • ห้อง ${escapeHtml(p.roomCode || roomCode)})</small></span>
-              <span style="color:#059669;font-weight:700;">🟢 ซิงค์ข้อมูลล่าสุดตรงกันแล้ว</span>
+              <span>${icon} <strong>${escapeHtml(p.deviceName)}${isSelf}</strong></span>
+              <span style="color:var(--income-color);font-weight:700;">🟢 ซิงค์ข้อมูลตรงกันแล้ว</span>
             </div>
           `;
         }).join('');
@@ -2534,26 +2534,18 @@
       renderQuickRecordView();
     });
 
-    document.getElementById('ipadNumpad').addEventListener('click', e => {
-      const btn = e.target.closest('[data-numpad]');
-      if (!btn) return;
-      const key = btn.dataset.numpad;
-      const input = document.getElementById('entryAmountInput');
-      const cur = String(input.value || '');
-      input.value = key === 'DEL' ? cur.slice(0, -1) : cur + key;
-    });
-
-    const schNumpad = document.getElementById('schNumpad');
-    if (schNumpad) {
-      schNumpad.addEventListener('click', e => {
-        const btn = e.target.closest('[data-sch-numpad]');
+    // Shared Delegated Numpad Component (handles both Quick Record & Scheduled numpads)
+    document.querySelectorAll('[data-numpad-target]').forEach(padEl => {
+      padEl.addEventListener('click', e => {
+        const btn = e.target.closest('[data-numpad], [data-sch-numpad]');
         if (!btn) return;
-        const key = btn.dataset.schNumpad;
-        const input = document.getElementById('schAmountInput');
-        const cur = String(input.value || '');
-        input.value = key === 'DEL' ? cur.slice(0, -1) : cur + key;
+        const key = btn.dataset.numpad || btn.dataset.schNumpad;
+        const targetInput = document.getElementById(padEl.dataset.numpadTarget);
+        if (!targetInput) return;
+        const cur = String(targetInput.value || '');
+        targetInput.value = key === 'DEL' ? cur.slice(0, -1) : cur + key;
       });
-    }
+    });
 
     document.querySelectorAll('[data-sch-add-amt]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2903,16 +2895,55 @@
     document.getElementById('btnPrintPdfTx').addEventListener('click', () => window.print());
     document.getElementById('btnPrintReportFromDash').addEventListener('click', () => window.print());
 
+    // Two-step confirmation modal for destructive actions (requires typing "ยืนยัน")
+    let pendingDangerAction = null;
+    function openDangerConfirm(title, message, onConfirm) {
+      pendingDangerAction = onConfirm;
+      document.getElementById('dangerConfirmTitle').textContent = title;
+      document.getElementById('dangerConfirmMessage').textContent = message;
+      document.getElementById('dangerConfirmInput').value = '';
+      document.getElementById('dangerConfirmModalBackdrop').classList.add('open');
+      setTimeout(() => document.getElementById('dangerConfirmInput').focus(), 80);
+    }
+
+    const closeDangerModal = () => {
+      pendingDangerAction = null;
+      document.getElementById('dangerConfirmModalBackdrop').classList.remove('open');
+    };
+    const btnCloseDanger = document.getElementById('btnCloseDangerConfirm');
+    if (btnCloseDanger) btnCloseDanger.addEventListener('click', closeDangerModal);
+    const btnCancelDanger = document.getElementById('btnCancelDangerConfirm');
+    if (btnCancelDanger) btnCancelDanger.addEventListener('click', closeDangerModal);
+    const btnExecDanger = document.getElementById('btnExecuteDangerConfirm');
+    if (btnExecDanger) {
+      btnExecDanger.addEventListener('click', async () => {
+        const typed = (document.getElementById('dangerConfirmInput').value || '').trim();
+        if (typed !== 'ยืนยัน') {
+          showToast('กรุณาพิมพ์คำว่า "ยืนยัน" ให้ถูกต้องก่อนดำเนินการครับ', '⚠️');
+          return;
+        }
+        const fn = pendingDangerAction;
+        closeDangerModal();
+        if (typeof fn === 'function') await fn();
+      });
+    }
+
     const btnClearOnlyTx = document.getElementById('btnClearOnlyTx');
     if (btnClearOnlyTx) {
       btnClearOnlyTx.addEventListener('click', () => {
-        const now = Date.now();
-        state.store.transactions = (state.store.transactions || []).map(t => ({ ...t, deleted: true, updatedAt: now }));
-        state.store.txClearEpoch = now;
-        saveLocalStore();
-        syncWithWifiServer(true);
-        renderAll();
-        showToast('ล้างรายการรับ-จ่ายทั้งหมดเรียบร้อยแล้ว (รายจ่ายล่วงหน้ายังอยู่ครบ)!', '🗑️');
+        openDangerConfirm(
+          '⚠️ ยืนยันล้างรายการรับ-จ่ายทั้งหมด',
+          'การดำเนินการนี้จะลบรายการรับ-จ่ายทั้งหมด (ไม่ลบรายจ่ายล่วงหน้าและหมวดหมู่) และจะซิงค์การลบไปยังทุกเครื่องที่เชื่อมต่ออยู่',
+          () => {
+            const now = Date.now();
+            state.store.transactions = (state.store.transactions || []).map(t => ({ ...t, deleted: true, updatedAt: now }));
+            state.store.txClearEpoch = now;
+            saveLocalStore();
+            syncWithWifiServer(true);
+            renderAll();
+            showToast('ล้างรายการรับ-จ่ายทั้งหมดเรียบร้อยแล้ว (รายจ่ายล่วงหน้ายังอยู่ครบ)!', '🗑️');
+          }
+        );
       });
     }
 
@@ -3155,31 +3186,37 @@
       showToast('ดาวน์โหลดไฟล์สำรองข้อมูล .JSON เรียบร้อย', '💾');
     });
 
-    document.getElementById('btnResetAllToZero').addEventListener('click', async () => {
-      const now = Date.now();
-      state.store.transactions = (state.store.transactions || []).map(t => ({ ...t, deleted: true, updatedAt: now }));
-      state.store.scheduledExpenses = (state.store.scheduledExpenses || []).map(s => ({ ...s, deleted: true, updatedAt: now }));
-      state.store.resetEpoch = now;
-      state.store.txClearEpoch = now;
-      saveLocalStore();
-      pushToSameWifiP2pChannel('HARD_RESET').catch(() => {});
-      try {
-        const base = getApiBase();
-        const syncToken = getLanSyncToken();
-        const headers = { 'Content-Type': 'application/json' };
-        if (syncToken) headers['X-Sync-Key'] = syncToken;
-        const res = await fetch(`${base}/api/reset-zero`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ confirmReset: 'CONFIRM_RESET' })
-        });
-        const data = await res.json();
-        if (data.ok && data.store) {
-          mergeIncomingStore(data.store, true);
+    document.getElementById('btnResetAllToZero').addEventListener('click', () => {
+      openDangerConfirm(
+        '⚠️ ยืนยันรีเซ็ตข้อมูลทั้งหมดเป็น 0',
+        'การดำเนินการนี้จะลบรายการรับ-จ่าย และรายจ่ายล่วงหน้าทั้งหมด (คงไว้เฉพาะหมวดหมู่) และจะซิงค์การลบไปยังทุกเครื่องที่เชื่อมต่ออยู่',
+        async () => {
+          const now = Date.now();
+          state.store.transactions = (state.store.transactions || []).map(t => ({ ...t, deleted: true, updatedAt: now }));
+          state.store.scheduledExpenses = (state.store.scheduledExpenses || []).map(s => ({ ...s, deleted: true, updatedAt: now }));
+          state.store.resetEpoch = now;
+          state.store.txClearEpoch = now;
+          saveLocalStore();
+          pushToSameWifiP2pChannel('HARD_RESET').catch(() => {});
+          try {
+            const base = getApiBase();
+            const syncToken = getLanSyncToken();
+            const headers = { 'Content-Type': 'application/json' };
+            if (syncToken) headers['X-Sync-Key'] = syncToken;
+            const res = await fetch(`${base}/api/reset-zero`, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ confirmReset: 'CONFIRM_RESET' })
+            });
+            const data = await res.json();
+            if (data.ok && data.store) {
+              mergeIncomingStore(data.store, true);
+            }
+          } catch (e) {}
+          renderAll();
+          showToast('รีเซ็ตยอดเงินและรายการทั้งหมดเป็น 0 เรียบร้อยแล้ว!', '🔄');
         }
-      } catch (e) {}
-      renderAll();
-      showToast('รีเซ็ตยอดเงินและรายการทั้งหมดเป็น 0 เรียบร้อยแล้ว!', '🔄');
+      );
     });
 
     window.addEventListener('online', () => {
@@ -3789,7 +3826,7 @@
 
     // Register Offline-First Service Worker (caches static app shell for offline use)
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=16').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=17').then(reg => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }

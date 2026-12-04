@@ -6,7 +6,7 @@
   <title>KrapaoFlow — บันทึกรายรับ-รายจ่าย • แดชบอร์ดกราฟ • ซิงค์ Wi-Fi เดียวกัน</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body>
   <!-- Top Header -->
@@ -17,24 +17,20 @@
         <div>
           <div class="brand-title">
             KrapaoFlow
-            <span class="brand-badge">v16 • E2EE &amp; Secure Sync</span>
+            <span class="brand-badge">v17 • Clean UI &amp; Dark Mode</span>
           </div>
-          <div style="font-size:0.75rem;color:#94A3B8;">
-            ทำงานแยกอิสระเข้าจากที่ไหนก็ได้ (iPad / MacBook) • ซิงค์ข้อมูลล่าสุดอัตโนมัติเมื่อต่อ Wi-Fi เดียวกัน
+          <div style="font-size:0.82rem;color:#CBD5E1;">
+            บันทึกรายรับ-รายจ่ายส่วนตัว • ซิงค์ข้อมูลอัตโนมัติเมื่อต่อ Wi-Fi เดียวกัน
           </div>
         </div>
       </div>
 
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <!-- Real-time Connection & Same Wi-Fi Auto-Sync Status Pill -->
-        <button type="button" class="wifi-sync-pill" id="btnTopSyncPill" title="คลิกเพื่อเปิดหมวดการเชื่อมต่อและตั้งค่าการซิงค์ Wi-Fi">
+        <!-- Real-time Connection Status Pill -->
+        <button type="button" class="wifi-sync-pill" id="btnTopSyncPill" title="คลิกเพื่อดูสถานะการเชื่อมต่อและการซิงค์">
           <span class="sync-dot" id="syncDot"></span>
           <span id="syncStatusText">กำลังตรวจสอบเครือข่าย...</span>
-          <span style="opacity:0.8;font-size:0.74rem;" id="syncPeerCountBadge"></span>
-        </button>
-        <!-- Quick Refresh Button for iPad Home Screen Standalone Mode -->
-        <button type="button" class="wifi-sync-pill" id="btnForceReloadApp" title="กดเพื่ออัปเดตและรีเฟรชแอปบนหน้าจอโฮม iPad" style="padding:6px 12px;background:rgba(56,189,248,0.18);border-color:rgba(56,189,248,0.4);">
-          <span>↻ รีเฟรชแอป</span>
+          <span style="opacity:0.85;font-size:0.8rem;" id="syncPeerCountBadge"></span>
         </button>
       </div>
     </div>
@@ -100,8 +96,8 @@
               <span>⚡</span>
               <span>บันทึกรายการรับ-จ่ายด่วน</span>
             </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="quick-amt-btn" id="btnOpenLineImportModal" style="flex:0;white-space:nowrap;background:#06C755;color:#FFF;border:none;font-weight:700;box-shadow:0 3px 10px rgba(6,199,85,0.3);">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="quick-amt-btn btn-variant-line" id="btnOpenLineImportModal">
                 💬 ดึงจาก Krungthai / LINE
               </button>
               <button type="button" class="quick-amt-btn" id="btnToggleNumpad" style="flex:0;white-space:nowrap;">
@@ -185,8 +181,8 @@
                   <button type="button" class="quick-amt-btn" id="btnClearAmount" style="color:#E11D48;">ล้าง</button>
                 </div>
 
-                <!-- Touch Numpad (Visible by default for instant tapping on iPad Portrait & Landscape) -->
-                <div class="numpad-grid" id="ipadNumpad" style="display:grid;">
+                <!-- Touch Numpad (Shared delegated component) -->
+                <div class="numpad-grid" id="ipadNumpad" data-numpad-target="entryAmountInput" style="display:grid;">
                   <button type="button" class="numpad-btn" data-numpad="7">7</button>
                   <button type="button" class="numpad-btn" data-numpad="8">8</button>
                   <button type="button" class="numpad-btn" data-numpad="9">9</button>
@@ -221,69 +217,72 @@
                 <div class="category-grid" id="categoryPickerGrid"></div>
               </div>
 
-              <!-- Primary Fast Submit Button right in the upper iPad Portrait Safe Zone -->
-              <div class="form-group" style="margin-bottom:18px;">
+              <!-- Primary Fast Submit Button -->
+              <div class="form-group" style="margin-bottom:16px;">
                 <button type="submit" class="btn-submit expense" id="btnSubmitEntryTop">
                   <span>💾</span>
-                  <span id="btnSubmitEntryTopLabel">บันทึกรายจ่ายทันที (ไม่ต้องกรอกชื่อก็ได้)</span>
+                  <span id="btnSubmitEntryTopLabel">บันทึกรายจ่ายทันที</span>
                 </button>
               </div>
 
-              <!-- Description & Quick Tags -->
-              <div class="form-group">
-                <div class="form-label-row">
-                  <label class="form-label" for="entryTitleInput">ชื่อรายการ / รายละเอียด <small style="font-weight:500;color:var(--text-muted);">(เว้นว่างได้ จะใช้ชื่อหมวดหมู่อัตโนมัติ)</small></label>
-                </div>
-                <input
-                  type="text"
-                  id="entryTitleInput"
-                  class="text-input"
-                  placeholder="เว้นว่างได้ หรือระบุ เช่น ข้าวมันไก่, กาแฟเย็น..."
-                />
-                <div class="quick-tags" id="quickTitleSuggestions"></div>
-              </div>
+              <!-- Collapsible Secondary Options (Title, Slip, Note) to keep Quick Record clean -->
+              <details class="more-options-collapse">
+                <summary>
+                  <span>➕ ตัวเลือกเพิ่มเติม (ชื่อรายการ, แนบสลิป, หมายเหตุ)</span>
+                  <span style="font-size:0.8rem;color:var(--text-muted);">แตะเพื่อเปิด ▾</span>
+                </summary>
 
-              <!-- Slip Attachment & Smart Slip Auto-Fill -->
-              <div class="form-group">
-                <div class="form-label-row">
-                  <label class="form-label">🧾 แนบรูปสลิปโอนเงิน / สแกนดึงยอดจากสลิป (ตัวเลือกเสริม)</label>
+                <!-- Description & Quick Tags -->
+                <div class="form-group">
+                  <div class="form-label-row">
+                    <label class="form-label" for="entryTitleInput">ชื่อรายการ / รายละเอียด <small style="font-weight:500;color:var(--text-muted);">(เว้นว่างได้ จะใช้ชื่อหมวดหมู่อัตโนมัติ)</small></label>
+                  </div>
+                  <input
+                    type="text"
+                    id="entryTitleInput"
+                    class="text-input"
+                    placeholder="เว้นว่างได้ หรือระบุ เช่น ข้าวมันไก่, กาแฟเย็น..."
+                  />
+                  <div class="quick-tags" id="quickTitleSuggestions"></div>
                 </div>
-                <div class="slip-upload-box">
-                  <div style="display:flex;align-items:center;gap:10px;">
-                    <img id="entrySlipPreviewImg" class="slip-preview-thumb" style="display:none;" alt="ตัวอย่างสลิป" />
-                    <div>
-                      <div style="font-size:0.8rem;font-weight:700;color:var(--text-main);" id="entrySlipStatusText">
-                        เลือกรูปสลิป หรือกดวางรูป (Cmd+V) เพื่อแนบและดึงยอดเงิน
-                      </div>
-                      <div style="font-size:0.72rem;color:var(--text-secondary);">
-                        รองรับการแนบรูปสลิปและซิงค์ข้าม Wi-Fi
+
+                <!-- Slip Attachment -->
+                <div class="form-group">
+                  <div class="form-label-row">
+                    <label class="form-label">🧾 แนบรูปสลิปโอนเงิน (ตัวเลือกเสริม)</label>
+                  </div>
+                  <div class="slip-upload-box">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                      <img id="entrySlipPreviewImg" class="slip-preview-thumb" style="display:none;" alt="ตัวอย่างสลิป" />
+                      <div>
+                        <div style="font-size:0.84rem;font-weight:700;color:var(--text-main);" id="entrySlipStatusText">
+                          เลือกรูปสลิป หรือกดวางรูป (Cmd+V) เพื่อแนบและดึงยอดเงิน
+                        </div>
+                        <div style="font-size:0.8rem;color:var(--text-secondary);">
+                          รองรับการแนบรูปสลิปและซิงค์ระหว่างเครื่อง
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <div style="display:flex;gap:6px;">
-                    <label class="quick-tag" style="background:#0F172A;color:#FFF;border:none;cursor:pointer;">
-                      📷 เลือกรูปสลิป
-                      <input type="file" id="entrySlipFileInput" accept="image/*" style="display:none;" />
-                    </label>
-                    <button type="button" class="quick-tag" id="btnRemoveEntrySlip" style="display:none;color:#E11D48;">✕ ลบรูป</button>
+                    <div style="display:flex;gap:8px;">
+                      <label class="quick-tag btn-variant-dark" style="cursor:pointer;">
+                        📷 เลือกรูปสลิป
+                        <input type="file" id="entrySlipFileInput" accept="image/*" style="display:none;" />
+                      </label>
+                      <button type="button" class="quick-tag btn-variant-danger" id="btnRemoveEntrySlip" style="display:none;">✕ ลบรูป</button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <!-- Optional Note -->
-              <div class="form-group">
-                <input
-                  type="text"
-                  id="entryNoteInput"
-                  class="text-input"
-                  placeholder="หมายเหตุเพิ่มเติม (ถ้ามี)"
-                />
-              </div>
-
-              <button type="submit" class="btn-submit expense" id="btnSubmitEntry">
-                <span>💾</span>
-                <span id="btnSubmitEntryLabel">บันทึกรายจ่ายทันที</span>
-              </button>
+                <!-- Optional Note -->
+                <div class="form-group" style="margin-bottom:0;">
+                  <input
+                    type="text"
+                    id="entryNoteInput"
+                    class="text-input"
+                    placeholder="หมายเหตุเพิ่มเติม (ถ้ามี)"
+                  />
+                </div>
+              </details>
             </form>
           </div>
         </div>
@@ -553,14 +552,11 @@
               <option value="all">🏷️ ทุกประเภทหมวดหมู่</option>
             </select>
 
-            <button type="button" class="quick-amt-btn" id="btnExportCsvTx" style="flex:0;white-space:nowrap;background:#ECFDF5;color:#047857;border-color:#A7F3D0;">
+            <button type="button" class="quick-amt-btn btn-variant-export" id="btnExportCsvTx">
               📊 ส่งออก Excel (.CSV)
             </button>
             <button type="button" class="quick-amt-btn" id="btnPrintPdfTx" style="flex:0;white-space:nowrap;">
               🖨️ พิมพ์สรุป / PDF
-            </button>
-            <button type="button" class="quick-amt-btn" id="btnClearOnlyTx" style="flex:0;white-space:nowrap;background:#FFF1F2;color:#E11D48;border-color:#FECDD3;font-weight:700;">
-              🗑️ ล้างรายรับ-รายจ่ายทั้งหมด
             </button>
           </div>
         </div>
@@ -581,6 +577,19 @@
         </div>
 
         <div class="tx-list-container" id="transactionsListContainer"></div>
+
+        <!-- Separated Danger Zone away from Export/Normal Buttons -->
+        <div style="padding:0 22px 22px;">
+          <div class="danger-zone-box">
+            <div>
+              <div style="font-weight:800;font-size:0.9rem;color:var(--expense-color);">⚠️ ล้างรายการรับ-จ่ายทั้งหมด</div>
+              <div style="font-size:0.82rem;color:var(--text-secondary);">ลบเฉพาะประวัติรับ-จ่าย (รายจ่ายล่วงหน้าและหมวดหมู่จะยังอยู่ครบ)</div>
+            </div>
+            <button type="button" class="quick-amt-btn btn-variant-danger" id="btnClearOnlyTx" style="flex:0;white-space:nowrap;">
+              🗑️ ล้างรายรับ-รายจ่ายทั้งหมด
+            </button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -616,7 +625,7 @@
                   <button type="button" class="quick-amt-btn" data-sch-add-amt="5000">+5,000</button>
                   <button type="button" class="quick-amt-btn" id="btnClearSchAmount" style="color:#E11D48;">ล้าง</button>
                 </div>
-                <div class="numpad-grid" id="schNumpad" style="display:grid;">
+                <div class="numpad-grid" id="schNumpad" data-numpad-target="schAmountInput" style="display:grid;">
                   <button type="button" class="numpad-btn" data-sch-numpad="7">7</button>
                   <button type="button" class="numpad-btn" data-sch-numpad="8">8</button>
                   <button type="button" class="numpad-btn" data-sch-numpad="9">9</button>
@@ -704,51 +713,57 @@
     </section>
 
     <!-- =================================================================
-         VIEW 5: การเชื่อมต่อ & ซิงค์ข้อมูล (SYNC, ROOM CODE & MAC AUTOSTART)
+         VIEW 5: การเชื่อมต่อ & ซิงค์ข้อมูล
          ================================================================= -->
-    <section class="view-section" id="view-sync" aria-label="หมวดการเชื่อมต่อและซิงค์ข้อมูลผ่าน Wi-Fi เดียวกัน">
+    <section class="view-section" id="view-sync" aria-label="หมวดการเชื่อมต่อและซิงค์ข้อมูล">
       <div class="sync-architecture-grid">
         <div class="panel-card">
           <div class="panel-header">
             <div class="panel-title">
-              <span>🌍</span>
-              <span>ต่างคนต่างมีหน่วยความจำของตัวเอง + ซิงค์อัตโนมัติเมื่อต่อ Wi-Fi เดียวกัน</span>
+              <span>📡</span>
+              <span>สถานะการซิงค์ระหว่าง iPad และ MacBook</span>
             </div>
+            <button type="button" class="quick-tag btn-variant-line" id="btnForceSyncNow">
+              🔄 ซิงค์เดี๋ยวนี้
+            </button>
           </div>
           <div class="panel-body">
-            <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:14px;padding:16px;margin-bottom:16px;">
-              <div style="font-weight:800;color:#1E1B4B;margin-bottom:6px;">
-                🧠 1. ต่างคนต่างมีหน่วยความจำในเครื่องของตัวเอง (ปิด Mac ก็ใช้บน iPad ได้)
+            <div class="sync-info-card green">
+              <div style="font-weight:800;font-size:0.95rem;color:var(--income-color);margin-bottom:6px;">
+                📶 สถานะปัจจุบัน: <span id="wifiSubnetText">กำลังตรวจสอบเครือข่าย...</span>
               </div>
-              <p style="font-size:0.83rem;color:#312E81;margin-bottom:12px;">
-                <strong>iPad</strong> เก็บข้อมูลในหน่วยความจำของ iPad เอง และ <strong>MacBook</strong> ก็เก็บในหน่วยความจำของ MacBook เอง ไม่ต้องพึ่งพากันเวลาใช้งานข้างนอก สามารถดาวน์โหลดไฟล์แอปพกพาด้านล่างเก็บไว้ในแอป <strong>Files (ไฟล์)</strong> บน iPad หรือเปิดผ่านลิงก์ Cloud HTTPS เพื่อใช้งานตอนปิดเครื่อง Mac ได้ทันที
-              </p>
-              <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                <a href="./KrapaoFlow-Portable-App.html" download="KrapaoFlow-Portable-App.html" class="quick-amt-btn" style="text-decoration:none;background:#4F46E5;color:#FFF;border:none;text-align:center;">
-                  📥 ดาวน์โหลดไฟล์แอปอิสระ (เก็บไว้ในเครื่อง iPad / Mac ใช้ได้แม้ปิดอีกเครื่อง)
-                </a>
-                <button type="button" class="quick-amt-btn" id="btnExportJsonBackup">
-                  💾 สำรองข้อมูล (.JSON)
+              <div style="font-size:0.84rem;color:var(--text-secondary);line-height:1.6;">
+                • รหัสห้องสำหรับจับคู่เครื่อง: <strong id="roomCodeDisplayText">-</strong><br/>
+                • ซิงค์ล่าสุดเมื่อ: <strong id="lastSyncedTimeText">เมื่อสักครู่</strong>
+              </div>
+            </div>
+
+            <div style="font-size:0.88rem;font-weight:800;margin-bottom:8px;">
+              🟢 อุปกรณ์ที่เชื่อมต่ออยู่ในขณะนี้:
+            </div>
+            <div id="connectedPeersList" style="margin-bottom:16px;"></div>
+
+            <div class="sync-info-card">
+              <div style="font-weight:800;font-size:0.9rem;margin-bottom:8px;">
+                🔑 จับคู่รหัสห้องซิงค์ (ตั้งให้ตรงกันทั้ง iPad และ MacBook)
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+                <div style="flex:1;min-width:180px;">
+                  <input type="text" id="syncRoomCodeInput" class="text-input" value="" placeholder="รหัสห้องลับเฉพาะของคุณ..." style="font-weight:800;" />
+                </div>
+                <button type="button" class="quick-amt-btn btn-variant-line" id="btnSaveSyncHubUrl">
+                  บันทึกรหัส &amp; ซิงค์ทันที
                 </button>
               </div>
             </div>
 
-            <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:14px;padding:16px;margin-bottom:16px;">
-              <div style="font-weight:800;color:#065F46;margin-bottom:6px;">
-                🔄 2. ระบบตรวจจับ "Wi-Fi เดียวกัน" แบบ Peer-to-Peer (ไม่ต้องเปิดเซิร์ฟเวอร์ ไม่ต้องก๊อปปี้ IP)
-              </div>
-              <p style="font-size:0.82rem;color:#047857;margin-bottom:10px;">
-                ระบบตรวจสอบ <strong>รหัสเกตเวย์ของวง Wi-Fi (Wi-Fi Public IP Signature)</strong> อัตโนมัติ เมื่อทั้ง iPad และ MacBook เชื่อมต่อ <strong>Wi-Fi วงเดียวกัน</strong> (รหัสวง Wi-Fi ตรงกัน + รหัสห้องตรงกัน) ทั้งสองเครื่องจะซิงค์ข้อมูลจากหน่วยความจำของแต่ละฝั่งให้เป็นข้อมูลล่าสุดตรงกันทันที
-              </p>
-              <div style="display:flex;gap:8px;align-items:flex-end;">
-                <div style="flex:1;">
-                  <label class="form-label" style="color:#065F46;">รหัสห้องซิงค์ประจำตัวของคุณ (ตั้งให้ตรงกันทั้ง iPad และ MacBook):</label>
-                  <input type="text" id="syncRoomCodeInput" class="text-input" value="" placeholder="รหัสห้องลับเฉพาะของคุณ..." style="font-weight:800;margin-top:6px;" />
-                </div>
-                <button type="button" class="quick-amt-btn" id="btnSaveSyncHubUrl" style="flex:0;white-space:nowrap;height:42px;background:#059669;color:#FFF;border:none;padding:0 18px;">
-                  บันทึกรหัสห้อง &amp; ซิงค์ทันที
-                </button>
-              </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="quick-amt-btn" id="btnExportJsonBackup">
+                💾 สำรองข้อมูล (.JSON)
+              </button>
+              <button type="button" class="quick-amt-btn" id="btnForceReloadApp" title="ใช้เมื่อต้องการอัปเดตแอปให้เป็นเวอร์ชันล่าสุด">
+                ↻ อัปเดต / รีเฟรชแอป
+              </button>
             </div>
           </div>
         </div>
@@ -756,41 +771,47 @@
         <div class="panel-card">
           <div class="panel-header">
             <div class="panel-title">
-              <span>📡</span>
-              <span>สถานะวง Wi-Fi เดียวกัน &amp; จัดการข้อมูล</span>
+              <span>⚙️</span>
+              <span>การเปิดใช้งานบนเครื่องอื่น &amp; การจัดการข้อมูล</span>
             </div>
-            <button type="button" class="quick-tag" id="btnForceSyncNow" style="background:#059669;color:#FFF;border:none;">
-              🔄 ซิงค์เดี๋ยวนี้
-            </button>
           </div>
           <div class="panel-body">
             <div style="display:grid;grid-template-columns:148px 1fr;gap:16px;align-items:center;background:var(--bg-subtle);padding:14px;border-radius:14px;border:1px solid var(--border-color);margin-bottom:16px;">
               <div style="background:#FFF;padding:8px;border-radius:10px;border:1px solid var(--border-color);text-align:center;">
                 <div id="qrCodeSvgContainer" style="width:128px;height:128px;margin:0 auto;"></div>
-                <div style="font-size:0.68rem;color:var(--text-secondary);margin-top:4px;">สแกนด้วย iPad</div>
+                <div style="font-size:0.8rem;color:#475569;margin-top:4px;font-weight:700;">สแกนด้วย iPad</div>
               </div>
               <div>
-                <div style="font-size:0.8rem;font-weight:800;color:#059669;">🔗 ลิงก์ถาวรเปิดได้ทุกที่ตลอด 24 ชม. (แม้ปิดเครื่อง Mac):</div>
+                <div style="font-size:0.85rem;font-weight:800;color:var(--income-color);">🔗 ลิงก์เปิดแอปบน iPad (ใช้ได้แม้ปิด MacBook):</div>
                 <div class="lan-url-box">
-                  <span id="lanUrlText">https://potae13.github.io/krapaoflow/</span>
-                  <button type="button" class="quick-tag" id="btnCopyLanUrl" style="background:#334155;color:#FFF;border:none;">คัดลอกลิงก์</button>
-                </div>
-                <div style="font-size:0.76rem;color:var(--text-secondary);">
-                  • สถานะวง Wi-Fi ปัจจุบัน: <strong id="wifiSubnetText" style="color:#059669;">กำลังตรวจสอบรหัสวง Wi-Fi...</strong><br/>
-                  • รหัสห้องซิงค์ (เข้ารหัส E2EE): <strong id="roomCodeDisplayText">-</strong><br/>
-                  • ซิงค์ล่าสุดเมื่อ: <strong id="lastSyncedTimeText">เมื่อสักครู่</strong>
+                  <span id="lanUrlText" style="word-break:break-all;">https://potae13.github.io/krapaoflow/webapp.html</span>
+                  <button type="button" class="quick-tag btn-variant-dark" id="btnCopyLanUrl">คัดลอก</button>
                 </div>
               </div>
             </div>
 
-            <div style="font-size:0.85rem;font-weight:800;margin-bottom:8px;">
-              🟢 อุปกรณ์ที่ตรวจพบในวง Wi-Fi เดียวกันตอนนี้:
-            </div>
-            <div id="connectedPeersList" style="margin-bottom:14px;"></div>
+            <details class="more-options-collapse">
+              <summary>
+                <span>🛠️ ข้อมูลทางเทคนิค (ขั้นสูง)</span>
+                <span style="font-size:0.8rem;color:var(--text-muted);">แตะเพื่อดู ▾</span>
+              </summary>
+              <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:12px;line-height:1.55;">
+                ระบบจัดเก็บข้อมูลไว้ในเครื่องของคุณเป็นหลัก และเข้ารหัสข้อมูลแบบ End-to-End (AES-GCM-256) ก่อนส่งซิงค์ผ่านเครือข่ายเมื่ออยู่บน Wi-Fi เดียวกัน หากต้องการไฟล์แอปแบบเปิดออฟไลน์โดยไม่ต้องต่อเน็ต สามารถดาวน์โหลดด้านล่างนี้ได้ครับ
+              </p>
+              <a href="./KrapaoFlow-Portable-App.html" download="KrapaoFlow-Portable-App.html" class="quick-amt-btn btn-variant-primary">
+                📥 ดาวน์โหลดไฟล์แอปพกพา (.HTML)
+              </a>
+            </details>
 
-            <button type="button" class="quick-amt-btn" id="btnResetAllToZero" style="width:100%;background:#FFF1F2;color:#E11D48;border-color:#FECDD3;">
-              🗑️ รีเซ็ตยอดและรายการทั้งหมดเป็น 0 (คงหมวดหมู่ที่ตั้งไว้)
-            </button>
+            <div class="danger-zone-box">
+              <div>
+                <div style="font-weight:800;font-size:0.9rem;color:var(--expense-color);">⚠️ รีเซ็ตข้อมูลทั้งหมดเป็น 0</div>
+                <div style="font-size:0.82rem;color:var(--text-secondary);">ลบรายการรับ-จ่ายและรายจ่ายล่วงหน้าทั้งหมด (มีผลกับทุกเครื่องที่ซิงค์)</div>
+              </div>
+              <button type="button" class="quick-amt-btn btn-variant-danger" id="btnResetAllToZero">
+                🗑️ รีเซ็ตข้อมูลทั้งหมดเป็น 0
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1153,6 +1174,29 @@
     </div>
   </div>
 
+  <!-- =================================================================
+       MODAL 7: ยืนยัน 2 ชั้นก่อนลบข้อมูล (Two-Step Danger Confirmation Modal)
+       ================================================================= -->
+  <div class="modal-backdrop" id="dangerConfirmModalBackdrop" role="dialog" aria-modal="true" style="z-index:290;">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-header" style="background:#BE123C;">
+        <div style="font-weight:800;font-size:1.05rem;" id="dangerConfirmTitle">⚠️ ยืนยันการลบข้อมูล</div>
+        <button type="button" id="btnCloseDangerConfirm" style="background:transparent;border:none;color:#FFF;font-size:1.3rem;cursor:pointer;">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="dangerConfirmMessage" style="font-size:0.9rem;color:var(--text-main);margin-bottom:14px;line-height:1.55;"></p>
+        <div class="form-group">
+          <label class="form-label" for="dangerConfirmInput">พิมพ์คำว่า <strong>"ยืนยัน"</strong> เพื่อดำเนินการต่อ:</label>
+          <input type="text" id="dangerConfirmInput" class="text-input" placeholder='พิมพ์ "ยืนยัน" ที่นี่' autocomplete="off" style="margin-top:6px;font-weight:800;" />
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="quick-amt-btn" id="btnCancelDangerConfirm" style="flex:0;padding:10px 18px;">ยกเลิก</button>
+          <button type="button" class="quick-amt-btn btn-variant-danger" id="btnExecuteDangerConfirm" style="flex:0;padding:10px 20px;">ยืนยันการลบ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Fixed Bottom App Tab Bar for iPad Portrait & Mobile WebApp -->
   <nav class="bottom-app-tabbar" id="bottomAppTabBar" aria-label="แถบเมนูด่วนด้านล่าง">
     <button type="button" class="bottom-tab-item active" data-nav-view="record">
@@ -1180,6 +1224,6 @@
   <!-- Toast Notifications -->
   <div class="toast-container" id="toastContainer" style="pointer-events:none;"></div>
 
-  <script src="./app.js?v=16"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>
