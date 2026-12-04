@@ -455,13 +455,13 @@
         state.store.userSeededV1 = true;
       }
 
-      // One-time clear of old transactions per user request ("ลบรายรับรายจ่ายให้หน่อย จะอัพใหม่เอง") while keeping scheduledExpenses
-      const ONE_TIME_TX_CLEAR_EPOCH = 1796283511554;
-      if (Number(state.store.txClearEpoch || 0) < ONE_TIME_TX_CLEAR_EPOCH) {
-        state.store.transactions = (state.store.transactions || []).filter(
-          t => Number(t.updatedAt || t.createdAt || 0) > ONE_TIME_TX_CLEAR_EPOCH
-        );
-        state.store.txClearEpoch = ONE_TIME_TX_CLEAR_EPOCH;
+      // Reset any future-skewed txClearEpoch/resetEpoch from sandbox clock (e.g. 2026) so real-world device clocks are never blocked
+      const nowMs = Date.now();
+      if (Number(state.store.txClearEpoch || 0) > nowMs + 60000 || Number(state.store.txClearEpoch || 0) === 1796283511554) {
+        state.store.txClearEpoch = 0;
+      }
+      if (Number(state.store.resetEpoch || 0) > nowMs + 60000 || Number(state.store.resetEpoch || 0) === 1796283511554) {
+        state.store.resetEpoch = 0;
       }
 
       saveLocalStore();
@@ -500,7 +500,9 @@
   function mergeIncomingStore(serverStore, forceReplace = false) {
     if (!serverStore) return;
 
-    const incomingReset = Number(serverStore.resetEpoch || 0);
+    const nowMs = Date.now();
+    const rawIncomingReset = Number(serverStore.resetEpoch || 0);
+    const incomingReset = (rawIncomingReset > nowMs + 60000 || rawIncomingReset === 1796283511554) ? 0 : rawIncomingReset;
     const localReset = Number(state.store.resetEpoch || 0);
 
     if (incomingReset > localReset) {
@@ -519,7 +521,8 @@
       return;
     }
 
-    const incomingTxClear = Number(serverStore.txClearEpoch || 0);
+    const rawIncomingTxClear = Number(serverStore.txClearEpoch || 0);
+    const incomingTxClear = (rawIncomingTxClear > nowMs + 60000 || rawIncomingTxClear === 1796283511554) ? 0 : rawIncomingTxClear;
     const localTxClear = Number(state.store.txClearEpoch || 0);
     if (incomingTxClear > localTxClear) {
       state.store.transactions = (state.store.transactions || []).filter(
@@ -3865,7 +3868,7 @@
 
     // Register Offline-First Service Worker (caches static app shell for offline use)
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=18').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=19').then(reg => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
