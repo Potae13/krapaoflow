@@ -889,7 +889,11 @@
       const okP2p = await pushToSameWifiP2pChannel('WIFI_P2P_SYNC').catch(() => false);
       if (okP2p && showFeedback) {
         renderAll();
-        showToast('ซิงค์หน่วยความจำผ่านวง Wi-Fi เดียวกันเรียบร้อยแล้ว!', '🟢');
+        const txCnt = activeTransactions().length;
+        const schCnt = activeScheduledExpenses().length;
+        showToast(`ซิงค์สำเร็จ! (${txCnt} รายการรับ-จ่าย, ${schCnt} รายจ่ายล่วงหน้า)`, '🟢');
+      } else if (!okP2p && showFeedback) {
+        showToast('ไม่สามารถส่งข้อมูลซิงค์ขึ้นคลาวด์ได้ กรุณาตรวจสอบอินเทอร์เน็ต', '⚠️');
       }
     }
     if (isHttpsCloud) {
@@ -3212,9 +3216,10 @@
       });
     });
 
-    document.getElementById('btnForceSyncNow').addEventListener('click', () => {
-      initSameWifiP2pChannel();
-      syncWithWifiServer(true);
+    document.getElementById('btnForceSyncNow').addEventListener('click', async () => {
+      showToast('กำลังดึงและส่งข้อมูลซิงค์...', '🔄');
+      await initSameWifiP2pChannel();
+      await syncWithWifiServer(true);
     });
 
     document.getElementById('btnExportJsonBackup').addEventListener('click', () => {
@@ -3868,7 +3873,7 @@
 
     // Register Offline-First Service Worker (caches static app shell for offline use)
     if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js?v=19').then(reg => {
+      navigator.serviceWorker.register('./sw.js?v=20').then(reg => {
         reg.update().catch(() => {});
       }).catch(() => {});
     }
